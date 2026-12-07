@@ -1,22 +1,20 @@
 """Create a PDF that compares the original Airbnb data with the cleaned data."""
 
 from pathlib import Path
+import textwrap
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
-from .cleaning import clean_column_names
+from .cleaning import clean_airbnb_data_with_log, clean_column_names
 from .config import (
     AVAILABILITY_COLUMN,
     BOROUGH_COLUMN,
     CLEAN_DATA_PATH,
     COMPARISON_REPORT_PATH,
     CURRENCY_COLUMNS,
-    DATA_COLLECTION_END_DATE,
-    LAST_REVIEW_COLUMN,
     MINIMUM_NIGHTS_COLUMN,
     NUMBER_OF_REVIEWS_COLUMN,
     PRICE_COLUMN,
@@ -31,6 +29,11 @@ PAGE_SIZE = (11, 8.5)
 ORIGINAL_COLOR = "#8c8c8c"
 CLEANED_COLOR = "#1f77b4"
 HEADER_COLOR = "#dde6f0"
+CLEANED_FILL = "#eaf2fb"
+CLEANED_FILL_ALT = "#dbe8f6"
+CHANGE_COLOR = "#d9822b"
+CHANGE_FILL = "#fdf0e2"
+CHANGE_FILL_ALT = "#f9e3cc"
 
 STATISTIC_COLUMNS = (
     PRICE_COLUMN,
@@ -41,10 +44,6 @@ STATISTIC_COLUMNS = (
     REVIEWS_PER_MONTH_COLUMN,
     REVIEW_RATING_COLUMN,
 )
-VALID_RANGES = {
-    MINIMUM_NIGHTS_COLUMN: (1, 365),
-    AVAILABILITY_COLUMN: (0, 365),
-}
 
 
 def _to_numbers(data: pd.DataFrame, column: str) -> pd.Series:
@@ -93,8 +92,14 @@ def _draw_table(
     column_widths: list[float] | None = None,
     font_size: float = 9,
     row_height: float = 0.04,
+    cleaned_columns: tuple[int, ...] = (),
+    change_columns: tuple[int, ...] = (),
 ) -> None:
-    """Draw a styled table at the top of an axis."""
+    """Draw a styled table at the top of an axis.
+
+    Columns listed in ``cleaned_columns`` and ``change_columns`` are tinted so
+    cleaned values and changes stand out.
+    """
     table = axis.table(
         cellText=rows,
         colLabels=headers,
@@ -104,12 +109,21 @@ def _draw_table(
     )
     table.auto_set_font_size(False)
     table.set_fontsize(font_size)
-    for (row, _), cell in table.get_celld().items():
+    for (row, column), cell in table.get_celld().items():
         cell.set_height(row_height)
         cell.set_edgecolor("#cccccc")
+        if column in cleaned_columns:
+            colors = (CLEANED_COLOR, CLEANED_FILL, CLEANED_FILL_ALT)
+        elif column in change_columns:
+            colors = (CHANGE_COLOR, CHANGE_FILL, CHANGE_FILL_ALT)
+        else:
+            colors = None
         if row == 0:
-            cell.set_facecolor(HEADER_COLOR)
-            cell.set_text_props(fontweight="bold")
+            cell.set_facecolor(colors[0] if colors else HEADER_COLOR)
+            cell.set_text_props(fontweight="bold",
+                                color="white" if colors else "black")
+        elif colors:
+            cell.set_facecolor(colors[2] if row % 2 == 0 else colors[1])
         elif row % 2 == 0:
             cell.set_facecolor("#f7f7f7")
 
@@ -163,6 +177,8 @@ def _overview_page(
         column_widths=[0.34, 0.2, 0.26, 0.2],
         font_size=11,
         row_height=0.065,
+        cleaned_columns=(2,),
+        change_columns=(3,),
     )
     return figure
 
@@ -221,11 +237,12 @@ def _column_names_page(
         column_widths=[0.32, 0.32, 0.36],
         font_size=8.5,
         row_height=0.95 / (len(rows) + 1),
+        cleaned_columns=(1,),
     )
     table = axis.tables[0]
     for row_index, row in enumerate(rows, start=1):
         if row[2] != "unchanged":
-            for column_index in range(3):
+            for column_index in (0, 2):
                 table[row_index, column_index].set_facecolor("#fff4d6")
     return figure
 
@@ -268,56 +285,8 @@ def _column_page(
         column_widths=[0.19, 0.19, 0.1, 0.1, 0.105, 0.105, 0.105, 0.105],
         font_size=7.5,
         row_height=0.95 / (len(rows) + 1),
+        cleaned_columns=(1, 3, 5, 7),
     )
-    return figure
-
-
-def _missing_values_page(original: pd.DataFrame, cleaned: pd.DataFrame) -> Figure:
-    """Plot missing values per column for both datasets."""
-    columns = [
-        column for column in dict.fromkeys([*original.columns, *cleaned.columns])
-        if (column in original.columns and original[column].isna().any())
-        or (column in cleaned.columns and cleaned[column].isna().any())
-    ]
-    original_missing = np.array([
-        original[column].isna().sum() if column in original.columns else 0
-        for column in columns
-    ])
-    cleaned_missing = np.array([
-        cleaned[column].isna().sum() if column in cleaned.columns else 0
-        for column in columns
-    ])
-
-    figure, axis = plt.subplots(figsize=PAGE_SIZE)
-    positions = np.arange(len(columns))
-    bar_height = 0.4
-    axis.barh(positions - bar_height / 2, original_missing, bar_height,
-              label="Original", color=ORIGINAL_COLOR)
-    axis.barh(positions + bar_height / 2, cleaned_missing, bar_height,
-              label="Cleaned", color=CLEANED_COLOR)
-    for position, value in zip(positions, original_missing):
-        axis.text(max(value, 1) * 1.08, position - bar_height / 2,
-                  f"{value:,}", va="center", fontsize=7, color="#555555")
-    for position, value in zip(positions, cleaned_missing):
-        if columns[position] in cleaned.columns:
-            axis.text(max(value, 1) * 1.08, position + bar_height / 2,
-                      f"{value:,}", va="center", fontsize=7, color=CLEANED_COLOR)
-    labels = [
-        column if column in cleaned.columns else f"{column} (dropped)"
-        for column in columns
-    ]
-
-    axis.set_xscale("log")
-    axis.set_xlim(left=1, right=max(original_missing.max(), cleaned_missing.max()) * 4)
-    axis.set(
-        title="Missing Values per Column (log scale)",
-        xlabel="Number of missing values",
-        yticks=positions,
-        yticklabels=labels,
-    )
-    axis.invert_yaxis()
-    axis.legend(loc="upper right")
-    figure.tight_layout()
     return figure
 
 
@@ -358,89 +327,9 @@ def _statistics_page(original: pd.DataFrame, cleaned: pd.DataFrame) -> Figure:
         column_widths=[0.26, 0.14, 0.2, 0.2, 0.2],
         font_size=7.5,
         row_height=0.95 / (len(rows) + 1),
+        cleaned_columns=(3,),
+        change_columns=(4,),
     )
-    return figure
-
-
-def _range_histogram(
-    axis: plt.Axes,
-    original: pd.DataFrame,
-    cleaned: pd.DataFrame,
-    column: str,
-) -> None:
-    """Overlay original and cleaned histograms for a range-limited column."""
-    minimum, maximum = VALID_RANGES[column]
-    before = _to_numbers(original, column).dropna()
-    after = _to_numbers(cleaned, column).dropna()
-    below = int((before < minimum).sum())
-    above = int((before > maximum).sum())
-
-    display_upper = max(maximum, before.quantile(0.995))
-    bins = np.linspace(min(minimum, before.quantile(0.005)), display_upper, 50)
-    axis.hist(before.clip(bins[0], bins[-1]), bins=bins, alpha=0.55,
-              color=ORIGINAL_COLOR, label="Original")
-    axis.hist(after, bins=bins, histtype="step", linewidth=1.6,
-              color=CLEANED_COLOR, label="Cleaned")
-    axis.axvspan(minimum, maximum, color="#2ca02c", alpha=0.06,
-                 label=f"Valid range ({minimum}–{maximum})")
-    axis.set_yscale("log")
-    axis.set(
-        title=f"{column.title()}\n{below + above:,} out-of-range values set to missing",
-        xlabel=f"{column} (outliers shown at the edges)",
-        ylabel="Listings (log scale)",
-    )
-    axis.legend(fontsize=8)
-
-
-def _review_year_counts(data: pd.DataFrame) -> pd.Series:
-    """Count listings by the year of their last review."""
-    dates = pd.to_datetime(data[LAST_REVIEW_COLUMN], errors="coerce")
-    return dates.dt.year.dropna().astype(int).value_counts().sort_index()
-
-
-def _changed_values_page(original: pd.DataFrame, cleaned: pd.DataFrame) -> Figure | None:
-    """Plot the columns whose values were limited or removed by cleaning."""
-    panels = [column for column in VALID_RANGES
-              if column in original.columns and column in cleaned.columns]
-    has_reviews = (LAST_REVIEW_COLUMN in original.columns
-                   and LAST_REVIEW_COLUMN in cleaned.columns)
-    if not panels and not has_reviews:
-        return None
-
-    panel_count = len(panels) + int(has_reviews)
-    figure, axes = plt.subplots(1, panel_count, figsize=PAGE_SIZE, squeeze=False)
-    axes = axes[0]
-    figure.subplots_adjust(wspace=0.35)
-    for axis, column in zip(axes, panels):
-        _range_histogram(axis, original, cleaned, column)
-
-    if has_reviews:
-        axis = axes[-1]
-        before = _review_year_counts(original)
-        after = _review_year_counts(cleaned)
-        years = before.index.union(after.index)
-        before = before.reindex(years, fill_value=0)
-        after = after.reindex(years, fill_value=0)
-        end_year = pd.Timestamp(DATA_COLLECTION_END_DATE).year
-        future = int(before[before.index > end_year].sum())
-        positions = np.arange(len(years))
-        axis.bar(positions - 0.2, before.values, 0.4,
-                 color=ORIGINAL_COLOR, label="Original")
-        axis.bar(positions + 0.2, after.values, 0.4,
-                 color=CLEANED_COLOR, label="Cleaned")
-        axis.set_yscale("log")
-        axis.set(
-            title=f"Last Review Year\n{future:,} dates after {end_year} removed",
-            xlabel="Year",
-            ylabel="Listings (log scale)",
-            xticks=positions,
-            xticklabels=years,
-        )
-        axis.tick_params(axis="x", labelrotation=60, labelsize=7)
-        axis.legend(fontsize=8)
-
-    figure.suptitle("Values Corrected During Cleaning", fontsize=16, fontweight="bold")
-    figure.tight_layout()
     return figure
 
 
@@ -475,8 +364,34 @@ def _category_page(original: pd.DataFrame, cleaned: pd.DataFrame) -> Figure | No
             column_widths=[0.35, 0.15, 0.35, 0.15],
             font_size=9,
             row_height=min(0.06, 0.9 / (row_count + 1)),
+            cleaned_columns=(2, 3),
         )
     figure.tight_layout()
+    return figure
+
+
+def _change_log_page(change_log: pd.DataFrame) -> Figure:
+    """List every cleaning step with the rows it deleted and values it updated."""
+    rows = [
+        [textwrap.fill(r["step"], 42), f"{r['rows deleted']:,}" if r["rows deleted"] else "",
+         f"{r['values updated']:,}" if r["values updated"] else "", textwrap.fill(r["detail"], 78)]
+        for _, r in change_log.iterrows()
+    ]
+    total_deleted = int(change_log["rows deleted"].sum())
+    figure, axis = _new_page(
+        "Records Deleted and Updated",
+        f"Every cleaning step, in order. {total_deleted:,} rows deleted in total; "
+        "updated values are cells changed, filled, or set to missing.",
+    )
+    _draw_table(
+        axis,
+        rows,
+        ["Cleaning step", "Rows deleted", "Values updated", "Detail"],
+        column_widths=[0.3, 0.09, 0.1, 0.51],
+        font_size=7,
+        row_height=0.95 / (len(rows) + 1),
+        change_columns=(1, 2),
+    )
     return figure
 
 
@@ -484,8 +399,13 @@ def create_comparison_report(
     original_data: pd.DataFrame,
     cleaned_data: pd.DataFrame,
     output_path: str | Path | None = None,
+    change_log: pd.DataFrame | None = None,
 ) -> Path:
-    """Create a PDF comparing the original dataset with the cleaned dataset."""
+    """Create a PDF comparing the original dataset with the cleaned dataset.
+
+    ``change_log`` (from clean_airbnb_data_with_log) adds a page listing the
+    rows deleted and values updated by each cleaning step.
+    """
     if output_path is None:
         output_path = COMPARISON_REPORT_PATH
 
@@ -497,13 +417,13 @@ def create_comparison_report(
 
     pages = (
         ("Overview", lambda: _overview_page(original, cleaned_data, deduplicated)),
+        ("Records deleted and updated",
+         lambda: _change_log_page(change_log) if change_log is not None else None),
         ("Column names",
          lambda: _column_names_page(original_data, original, cleaned_data)),
         ("Column comparison",
          lambda: _column_page(original_data, original, cleaned_data)),
-        ("Missing values", lambda: _missing_values_page(original, cleaned_data)),
         ("Numeric statistics", lambda: _statistics_page(original, cleaned_data)),
-        ("Corrected values", lambda: _changed_values_page(original, cleaned_data)),
         ("Category labels", lambda: _category_page(original, cleaned_data)),
     )
 
@@ -527,8 +447,10 @@ def _read_saved_csv(path: Path) -> pd.DataFrame:
 
 
 if __name__ == "__main__":
+    raw = _read_saved_csv(RAW_DATA_PATH)
     report_path = create_comparison_report(
-        _read_saved_csv(RAW_DATA_PATH),
+        raw,
         _read_saved_csv(CLEAN_DATA_PATH),
+        change_log=clean_airbnb_data_with_log(raw)[1],
     )
     print(f"Comparison report saved to: {report_path}")

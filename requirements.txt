@@ -1,2 +1,8 @@
 kagglehub[pandas-datasets]
 matplotlib
+plotly>=6.1
+kaleido>=1.0
+pypdf
+SQLAlchemy>=2.0
+# Only needed to run the notebook:
+ipykernel

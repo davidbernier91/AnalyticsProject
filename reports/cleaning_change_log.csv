@@ -1,0 +1,15 @@
+step,rows deleted,values updated,detail
+Standardize column names,0,6,"lowercase, separators replaced with spaces (e.g. 'NAME' -> 'name', 'host_identity_verified' -> 'host identity verified')"
+Remove exact duplicate rows,541,0,rows identical in every column
+Clean text values,0,34587,"emoji, decorative symbols, repeated punctuation and extra spaces removed (beyond lowercasing)"
+Correct borough misspellings,0,2,"e.g. 'brookln' -> 'brooklyn', 'manhatan' -> 'manhattan'"
+Fill missing boroughs from neighbourhood,0,29,each neighbourhood belongs to one borough
+Convert 'price' text to numbers,0,101811,"'$1,060' -> 1060.0; 0 unparsable values set to missing"
+Convert 'service fee' text to numbers,0,101785,"'$1,060' -> 1060.0; 0 unparsable values set to missing"
+Set impossible 'minimum nights' values to missing,0,48,outside the valid range 1-365
+Set impossible 'availability 365' values to missing,0,3185,outside the valid range 0-365
+Remove review dates after the data was collected,0,5,last review later than 2022-12-31
+Fill missing reviews per month for listings with no reviews,0,15673,0 reviews means 0 reviews per month
+Add 'has house rules' flag and fill missing rules,0,51842,missing house rules filled with an empty value; the flag records whether rules were given
+Drop unnecessary columns,0,0,"license, country, country code ('license' is almost entirely empty; the country columns hold a single value)"
+Keep listings without a price,0,0,247 listings have no price; they are kept for location and review analysis and left out of price statistics only

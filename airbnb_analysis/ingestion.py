@@ -20,7 +20,7 @@ def download_latest_dataset() -> pd.DataFrame:
     from kagglehub import KaggleDatasetAdapter
 
     print(DATASET_LOAD_MESSAGE, flush=True)
-    return kagglehub.dataset_load(
+    return kagglehub.load_dataset(
         KaggleDatasetAdapter.PANDAS,
         DATASET_HANDLE,
         DATASET_FILE,
