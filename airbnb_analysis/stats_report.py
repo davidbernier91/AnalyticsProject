@@ -1,83 +1,146 @@
-"""PDF of the statistical analysis (project Step 3): tables and charts from stats.py."""
+"""PDF of the statistical analysis (project Step 3), written for a general audience.
+
+Every page avoids statistical jargon: it says what was measured, what the chart
+shows, and what that means in everyday terms. The numbers come from stats.py.
+"""
 
 from __future__ import annotations
 
+import textwrap
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.backends.backend_pdf import PdfPages
-from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
 from . import stats
 from .comparison import _draw_table
 from .config import (
     AVAILABILITY_COLUMN,
+    BOROUGH_COLUMN,
+    HOST_LISTING_COUNT_COLUMN,
     MINIMUM_NIGHTS_COLUMN,
     NUMBER_OF_REVIEWS_COLUMN,
     PRICE_COLUMN,
     REVIEW_RATING_COLUMN,
     REVIEWS_PER_MONTH_COLUMN,
+    ROOM_TYPE_COLUMN,
     SERVICE_FEE_COLUMN,
     STATISTICS_REPORT_PATH,
 )
 from .matplotlib_style import PAGE_SIZE, finish as _finish, styled as _styled
-from .palette import BLUE, INK, INK_SECONDARY, ORANGE
+from .palette import PRIMARY, CONTEXT, INK, INK_SECONDARY, ACCENT
 
-# Diverging ramp for correlations: orange (negative) -> white (0) -> blue (positive).
-DIVERGING = LinearSegmentedColormap.from_list(
-    "correlation", ["#b8541f", ORANGE, "#fbd3bd", "#ffffff", "#b6d5f8", BLUE, "#0e3d7e"]
-)
-SAMPLE_SIZE = 6_000  # points drawn in scatter plots (all rows are used in the fits)
+SAMPLE_SIZE = 6_000  # points drawn in scatter plots (all rows are used in the calculations)
+
+# Everyday names for each column.
+FRIENDLY_NAMES = {
+    PRICE_COLUMN: "Nightly price",
+    SERVICE_FEE_COLUMN: "Service fee",
+    MINIMUM_NIGHTS_COLUMN: "Minimum nights to book",
+    NUMBER_OF_REVIEWS_COLUMN: "Total reviews",
+    REVIEWS_PER_MONTH_COLUMN: "Reviews per month",
+    REVIEW_RATING_COLUMN: "Star rating (1–5)",
+    HOST_LISTING_COUNT_COLUMN: "Listings owned by the host",
+    AVAILABILITY_COLUMN: "Days available per year",
+    stats.CONSTRUCTION_YEAR_COLUMN: "Year the building was built",
+}
+MONEY_COLUMNS = (PRICE_COLUMN, SERVICE_FEE_COLUMN)
 
 
-def _fmt(value: float, decimals: int = 2, year: bool = False) -> str:
+def _name(column: str) -> str:
+    return FRIENDLY_NAMES.get(column, column.capitalize())
+
+
+def _value(column: str, value: float) -> str:
     if pd.isna(value):
         return "—"
-    if year:
+    if column == stats.CONSTRUCTION_YEAR_COLUMN:
         return f"{value:.0f}"
-    if abs(value) >= 1000 or float(value).is_integer():
-        return f"{value:,.0f}"
-    return f"{value:,.{decimals}f}"
-
-
-def _is_year(column: str) -> bool:
-    return column == stats.CONSTRUCTION_YEAR_COLUMN
-
-
-def _label(column: str) -> str:
-    return column.capitalize()
+    text = f"{value:,.0f}" if abs(value) >= 10 or float(value).is_integer() else f"{value:,.1f}"
+    return f"${text}" if column in MONEY_COLUMNS else text
 
 
 def _sample(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.sample(min(SAMPLE_SIZE, len(frame)), random_state=7)
 
 
+def _note(axis: plt.Axes, x: float, y: float, text: str, width: int = 60, size: float = 10.5,
+          color: str = INK, heading: str | None = None) -> None:
+    """Write a wrapped block of plain text, with an optional bold heading."""
+    if heading:
+        axis.text(x, y, heading, transform=axis.transAxes, fontsize=size + 1, fontweight="bold",
+                  color=INK, va="top")
+        y -= 0.07
+    wrapped = "\n\n".join(textwrap.fill(p, width) for p in text.split("\n\n"))
+    axis.text(x, y, wrapped, transform=axis.transAxes, fontsize=size, color=color, va="top",
+              linespacing=1.45)
+
+
+def _money(value: float) -> str:
+    return "\\$" + f"{value:,.0f}"
+
+
+# --------------------------------------------------------------------------- #
+# Pages
+# --------------------------------------------------------------------------- #
+@_styled
+def overview_page(data: pd.DataFrame, regressions: dict[str, stats.RegressionResult]) -> Figure:
+    summary = stats.summary_statistics(data)
+    reviews = regressions["reviews per month ~ activity"]
+    fee_share = regressions["service fee ~ price"].coefficients.loc[PRICE_COLUMN, "estimate"]
+    figure, axis = plt.subplots(figsize=PAGE_SIZE)
+    axis.axis("off")
+    _note(axis, 0, 1.0, (
+        f"We looked at {len(data):,} Airbnb listings in New York City to answer simple questions: "
+        "What does a typical listing look like? Are there unusual listings? Which things go up and down "
+        "together? And can we predict price or popularity from the other details of a listing?"
+    ), width=110, heading="What this report covers")
+    findings = [
+        f"A typical listing costs about {_money(summary.loc[PRICE_COLUMN, 'median'])} a night, "
+        "but prices run evenly from \\$50 to \\$1,200: a cheap listing is as common as an expensive one.",
+        f"The service fee is always about {fee_share:.0%} of the nightly price, so it tells us nothing new.",
+        "Location and room type barely change the price. Average prices in all five boroughs are within "
+        "a few dollars of each other. This suggests the price data may be simulated rather than real.",
+        "Most hosts own one listing and ask for a short stay, but a small group of hosts own hundreds "
+        "of listings or require stays of months.",
+        f"Listings with more total reviews also get more reviews each month. Reviews, minimum stay and "
+        f"availability together explain about {reviews.r_squared:.0%} of how busy a listing is.",
+    ]
+    axis.text(0, 0.68, "Key findings", transform=axis.transAxes, fontsize=11.5, fontweight="bold", va="top")
+    y = 0.6
+    for number, finding in enumerate(findings, start=1):
+        lines = textwrap.fill(finding, 100)
+        axis.text(0, y, f"{number}.", transform=axis.transAxes, fontsize=10.5, color=PRIMARY,
+                  fontweight="bold", va="top")
+        axis.text(0.03, y, lines, transform=axis.transAxes, fontsize=10.5, va="top", linespacing=1.4)
+        y -= 0.045 * (lines.count("\n") + 1) + 0.04
+    return _finish(figure, "Statistical Analysis in Plain English",
+                   "A short guide to what the numbers say about NYC Airbnb listings.")
+
+
 @_styled
 def summary_page(data: pd.DataFrame) -> Figure:
     summary = stats.summary_statistics(data)
     rows = [
-        [_label(column), _fmt(r["count"]), _fmt(r["missing"]), _fmt(r["mean"], year=_is_year(column)), _fmt(r["std"]),
-         _fmt(r["min"], year=_is_year(column)), _fmt(r["median"], year=_is_year(column)),
-         _fmt(r["max"], year=_is_year(column)), _fmt(r["range"]), _fmt(r["skew"])]
+        [_name(column), _value(column, r["median"]), _value(column, r["mean"]),
+         _value(column, r["min"]), _value(column, r["max"])]
         for column, r in summary.iterrows()
     ]
     figure, axis = plt.subplots(figsize=PAGE_SIZE)
     axis.axis("off")
-    _draw_table(
-        axis, rows,
-        ["Column", "Count", "Missing", "Mean", "Std dev", "Min", "Median", "Max", "Range", "Skew"],
-        column_widths=[0.25, 0.09, 0.08, 0.08, 0.08, 0.07, 0.08, 0.08, 0.08, 0.07],
-        font_size=9, row_height=0.075,
-    )
-    axis.text(0, 0.08, (
-        "Price and service fee are spread evenly (skew 0): every price from \\$50 to \\$1,200 is about equally common.\n"
-        "Minimum nights, review counts and host listing counts are strongly right-skewed: most values are small, a few are very large."
-    ), fontsize=10, color=INK_SECONDARY, transform=axis.transAxes, va="top")
-    return _finish(figure, "Summary Statistics",
-                   "Count, min, max, range, mean, standard deviation and skew for each numeric column.")
+    _draw_table(axis, rows, ["What we measured", "Typical (middle)", "Average", "Lowest", "Highest"],
+                column_widths=[0.34, 0.165, 0.165, 0.165, 0.165], font_size=10, row_height=0.072)
+    _note(axis, 0, 0.2, (
+        "\"Typical\" is the middle value: half of listings are above it and half below. "
+        "\"Average\" adds everything up and divides by the number of listings. When the average is much "
+        "higher than the typical value (as with minimum nights, total reviews and listings per host), "
+        "a few very large values are pulling the average up."
+    ), width=135, size=10, color=INK_SECONDARY, heading="How to read this")
+    return _finish(figure, "The Typical Listing",
+                   "The middle, average, lowest and highest value for each detail of a listing.")
 
 
 @_styled
@@ -87,147 +150,192 @@ def distribution_page(data: pd.DataFrame) -> Figure:
     figure, axes = plt.subplots(2, 3, figsize=PAGE_SIZE)
     for axis, column in zip(axes.flat, columns):
         values = pd.to_numeric(data[column], errors="coerce").dropna()
-        # Long-tailed columns: show up to the 99th percentile so the bulk is visible.
+        # Long-tailed columns: hide the rare extremes so the common values are visible.
         clipped = values[values <= values.quantile(0.99)] if values.skew() > 2 else values
         bins = np.arange(0.5, 6) if column == REVIEW_RATING_COLUMN else 40
-        axis.hist(clipped, bins=bins, color=BLUE, alpha=0.85, edgecolor="white", linewidth=0.4)
-        axis.axvline(values.mean(), color=ORANGE, linewidth=1.6, label=f"mean {values.mean():,.1f}")
-        axis.axvline(values.median(), color=INK, linewidth=1.2, linestyle="--", label=f"median {values.median():,.1f}")
-        note = " (to 99th pct.)" if len(clipped) < len(values) else ""
-        axis.set_title(_label(column) + note, fontsize=10)
-        axis.legend(fontsize=8, loc="upper right", frameon=True, facecolor="white", edgecolor="none", framealpha=0.92)
+        axis.hist(clipped, bins=bins, color=PRIMARY, alpha=0.85, edgecolor="white", linewidth=0.4)
+        axis.axvline(values.mean(), color=ACCENT, linewidth=1.6, label=f"average {values.mean():,.1f}")
+        axis.axvline(values.median(), color=INK, linewidth=1.2, linestyle="--",
+                     label=f"typical {values.median():,.1f}")
+        axis.set_title(_name(column), fontsize=10)
+        axis.legend(fontsize=8, loc="best", frameon=True, facecolor="white", edgecolor="none",
+                    framealpha=0.92)
         axis.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:,.0f}"))
-    return _finish(figure, "Distributions",
-                   "Histograms with mean (orange) and median (dashed). Skewed columns have a mean well above the median.")
+        if axis in axes[:, 0]:
+            axis.set_ylabel("Number of listings")
+    figure.text(0.04, 0.075, textwrap.fill(
+        "Each bar counts how many listings fall in that range. A flat shape (price, rating) means every value is "
+        "about equally common. A tall bar on the left with a long tail (minimum nights, reviews) means most listings "
+        "have small values and only a few have large ones. The rarest 1% of extreme values are left off those charts.",
+        150), fontsize=9, color=INK_SECONDARY, va="top", linespacing=1.4)
+    return _finish_keep_layout(figure, "How Values Are Spread Out",
+                               "Teal line = average, dashed line = typical (middle) value.")
+
+
+def _finish_keep_layout(figure: Figure, title: str, subtitle: str) -> Figure:
+    """Like finish(), but keeps room at the bottom for a note."""
+    figure.suptitle(title, x=0.04, y=0.965, ha="left", fontsize=17, fontweight="bold", color=INK)
+    figure.text(0.04, 0.905, subtitle, ha="left", fontsize=10.5, color=INK_SECONDARY)
+    figure.tight_layout(rect=(0.02, 0.1, 0.98, 0.9))
+    return figure
 
 
 @_styled
 def outlier_page(data: pd.DataFrame) -> Figure:
     table = stats.outlier_summary(data)
-    rows = [
-        [_label(column), _fmt(r["Q1"], year=_is_year(column)), _fmt(r["Q3"], year=_is_year(column)), _fmt(r["IQR"]),
-         _fmt(r["upper fence"], year=_is_year(column)), _fmt(r["IQR outliers"]), f"{r['IQR outliers %']:.1%}",
-         _fmt(r["z-score outliers"]), _fmt(r["max"], year=_is_year(column))]
-        for column, r in table.iterrows()
-    ]
-    figure = plt.figure(figsize=PAGE_SIZE)
-    grid = figure.add_gridspec(2, 4, height_ratios=[1.25, 1])
-    table_axis = figure.add_subplot(grid[0, :])
-    table_axis.axis("off")
-    _draw_table(
-        table_axis, rows,
-        ["Column", "Q1", "Q3", "IQR", "Upper fence", "IQR outliers", "% of rows", "|z| > 3", "Max"],
-        column_widths=[0.26, 0.08, 0.08, 0.08, 0.1, 0.11, 0.09, 0.09, 0.08],
-        font_size=8.5, row_height=0.098,
-    )
-    for i, column in enumerate([MINIMUM_NIGHTS_COLUMN, NUMBER_OF_REVIEWS_COLUMN,
-                                REVIEWS_PER_MONTH_COLUMN, "calculated host listings count"]):
-        axis = figure.add_subplot(grid[1, i])
-        values = pd.to_numeric(data[column], errors="coerce").dropna()
-        axis.boxplot(values, vert=True, widths=0.5, patch_artist=True,
-                     boxprops=dict(facecolor="#cce3fd", edgecolor=BLUE),
-                     medianprops=dict(color=INK), whiskerprops=dict(color=BLUE), capprops=dict(color=BLUE),
-                     flierprops=dict(marker="o", markersize=2.5, markerfacecolor=ORANGE,
-                                     markeredgecolor="none", alpha=0.35))
-        axis.set_yscale("symlog", linthresh=1)
-        axis.set_xticks([])
-        axis.set_title(_label(column), fontsize=9.5)
-    return _finish(figure, "Outliers",
-                   "IQR rule: a value is an outlier beyond Q3 + 1.5 × IQR (or below Q1 − 1.5 × IQR). Box plots use a log scale.")
+    table = table[table["IQR outliers %"] > 0].sort_values("IQR outliers %")
+    figure, (chart_axis, text_axis) = plt.subplots(1, 2, figsize=PAGE_SIZE,
+                                                   gridspec_kw={"width_ratios": [1.3, 1]})
+    names = [_name(c) for c in table.index]
+    shares = table["IQR outliers %"].astype(float)
+    chart_axis.barh(names, shares, color=ACCENT, height=0.55)
+    for y, (column, share) in enumerate(shares.items()):
+        chart_axis.text(share + 0.004, y, f"{share:.0%}  (above {_value(column, table.loc[column, 'upper fence'])})",
+                        va="center", fontsize=9.5, color=INK_SECONDARY)
+    chart_axis.set_xlim(0, shares.max() * 1.7)
+    chart_axis.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0%}"))
+    chart_axis.set_xlabel("Share of listings with an unusually high value")
+    chart_axis.grid(axis="x")
+    chart_axis.grid(axis="y", visible=False)
+    text_axis.axis("off")
+    summary = stats.summary_statistics(data)
+    _note(text_axis, 0, 1.0, (
+        "We call a value unusual when it is far above what most listings have. For example, most listings ask "
+        f"for {_value(MINIMUM_NIGHTS_COLUMN, summary.loc[MINIMUM_NIGHTS_COLUMN, 'median'])} nights or fewer, "
+        "so a listing that asks for 30 nights stands out.\n\n"
+        f"Some hosts manage up to {_value(HOST_LISTING_COUNT_COLUMN, summary.loc[HOST_LISTING_COUNT_COLUMN, 'max'])} "
+        "listings, and some require stays of a full year. These are likely businesses or long-term rentals, "
+        "not people renting out a spare room.\n\n"
+        "Price, service fee, rating and availability have no unusual values: they all stay within normal limits."
+    ), width=48, heading="What counts as unusual?")
+    return _finish(figure, "Unusual Listings",
+                   "A few listings have values far outside the normal range. The number in brackets is where \"unusual\" starts.")
+
+
+def _strength(value: float) -> str:
+    size = abs(value)
+    word = "very strong" if size > 0.9 else "moderate" if size > 0.4 else "weak" if size > 0.1 else "none"
+    return word + ("" if word == "none" else (", together" if value > 0 else ", opposite"))
 
 
 @_styled
 def correlation_page(data: pd.DataFrame) -> Figure:
-    matrix = stats.correlation_matrix(data)
-    labels = [_label(c) for c in matrix.columns]
-    figure, axis = plt.subplots(figsize=PAGE_SIZE)
-    image = axis.imshow(matrix.to_numpy(), cmap=DIVERGING, vmin=-1, vmax=1)
-    axis.set_xticks(range(len(labels)), labels, rotation=35, ha="right")
-    axis.set_yticks(range(len(labels)), labels)
-    axis.grid(False)
-    for i in range(len(labels)):
-        for j in range(len(labels)):
-            value = matrix.iat[i, j]
-            axis.text(j, i, f"{value:.2f}", ha="center", va="center", fontsize=8,
-                      color="white" if abs(value) > 0.6 else INK)
-    colorbar = figure.colorbar(image, ax=axis, fraction=0.03, pad=0.02)
-    colorbar.outline.set_visible(False)
-    return _finish(figure, "Correlation Matrix",
-                   "Pearson correlation. Price moves only with service fee (r = 1.00); review count and reviews per month are related (r = 0.62).")
-
-
-def _coefficient_rows(result: stats.RegressionResult) -> list[list[str]]:
-    return [
-        [name, f"{r['estimate']:,.4f}", f"{r['std error']:,.4f}", f"{r['t value']:,.1f}"]
-        for name, r in result.coefficients.iterrows()
-    ]
+    pairs = stats.strongest_correlations(data, top=6).iloc[::-1]
+    figure, (chart_axis, text_axis) = plt.subplots(1, 2, figsize=PAGE_SIZE,
+                                                   gridspec_kw={"width_ratios": [1.5, 1]})
+    labels = [f"{_name(a)}\n& {_name(b)}" for a, b in zip(pairs["column A"], pairs["column B"])]
+    values = pairs["correlation"].abs()
+    colors = [PRIMARY if v > 0.4 else CONTEXT for v in values]
+    chart_axis.barh(labels, values, color=colors, height=0.6)
+    for y, value in enumerate(pairs["correlation"]):
+        chart_axis.text(abs(value) + 0.02, y, _strength(value), va="center", fontsize=9.5, color=INK_SECONDARY)
+    chart_axis.set_xlim(0, 1.45)
+    chart_axis.set_xticks([0, 0.25, 0.5, 0.75, 1])
+    chart_axis.set_xticklabels(["none", "", "medium", "", "perfect"])
+    chart_axis.set_xlabel("How closely the two move together")
+    chart_axis.tick_params(axis="y", labelsize=8.5)
+    chart_axis.grid(axis="x")
+    chart_axis.grid(axis="y", visible=False)
+    text_axis.axis("off")
+    _note(text_axis, 0, 1.0, (
+        "Two things are linked when one tends to rise as the other rises (\"together\") or falls "
+        "(\"opposite\").\n\n"
+        "Price and service fee move in perfect step: the fee is a fixed slice of the price.\n\n"
+        "Listings with more total reviews also get more reviews each month, which makes sense: "
+        "busy listings collect reviews faster.\n\n"
+        "Everything else is only weakly linked. Price is not linked to rating, reviews, or anything "
+        "else besides the fee.\n\n"
+        "Being linked does not prove that one thing causes the other."
+    ), width=44, heading="What this means")
+    return _finish(figure, "What Moves Together?",
+                   "The six pairs of listing details that are most closely linked.")
 
 
 @_styled
 def fee_regression_page(data: pd.DataFrame, result: stats.RegressionResult) -> Figure:
-    figure, axis = plt.subplots(figsize=PAGE_SIZE)
+    figure, (axis, text_axis) = plt.subplots(1, 2, figsize=PAGE_SIZE, gridspec_kw={"width_ratios": [1.5, 1]})
     points = _sample(data[[PRICE_COLUMN, SERVICE_FEE_COLUMN]].dropna())
-    axis.scatter(points[PRICE_COLUMN], points[SERVICE_FEE_COLUMN], s=6, color=BLUE, alpha=0.35, linewidths=0)
+    axis.scatter(points[PRICE_COLUMN], points[SERVICE_FEE_COLUMN], s=6, color=PRIMARY, alpha=0.35, linewidths=0)
     x = np.array([points[PRICE_COLUMN].min(), points[PRICE_COLUMN].max()])
     intercept, slope = result.coefficients["estimate"]
-    axis.plot(x, intercept + slope * x, color=ORANGE, linewidth=2, label=result.equation(3))
+    axis.plot(x, intercept + slope * x, color=ACCENT, linewidth=2, label=f"fee = {slope:.0%} of price")
     axis.set_xlabel("Nightly price ($)")
     axis.set_ylabel("Service fee ($)")
     axis.legend(loc="upper left", fontsize=10)
-    axis.text(0.98, 0.04, f"R² = {result.r_squared:.4f}   ·   n = {result.observations:,}",
-              transform=axis.transAxes, ha="right", fontsize=10, color=INK_SECONDARY)
-    return _finish(figure, "Regression 1: Service Fee on Price",
-                   "The service fee is a fixed 20% of the nightly price, so it carries no information of its own.")
+    text_axis.axis("off")
+    _note(text_axis, 0, 1.0, (
+        "Each dot is one listing. The dots fall exactly on a straight line, which means the service fee "
+        f"is always {slope:.0%} of the nightly price.\n\n"
+        f"Example: a {_money(500)} listing has a {_money(500 * slope)} fee; a {_money(1000)} listing has a "
+        f"{_money(1000 * slope)} fee.\n\n"
+        "Because the fee is just a fixed share of the price, it adds no new information. "
+        "Knowing one tells you the other."
+    ), width=42, heading="What this means")
+    return _finish(figure, "Prediction 1: Can Price Predict the Service Fee?",
+                   "Yes, perfectly. The fee is a set percentage of the price.")
 
 
 @_styled
 def reviews_regression_page(data: pd.DataFrame, result: stats.RegressionResult) -> Figure:
-    figure, (scatter_axis, table_axis) = plt.subplots(1, 2, figsize=PAGE_SIZE, gridspec_kw={"width_ratios": [1.3, 1]})
-    points = _sample(pd.DataFrame({"actual": result.actual, "fitted": result.fitted}))
-    scatter_axis.scatter(points["fitted"], points["actual"], s=6, color=BLUE, alpha=0.35, linewidths=0)
-    limit = float(np.quantile(points["actual"], 0.995))
-    scatter_axis.plot([0, limit], [0, limit], color=ORANGE, linewidth=1.6, label="perfect prediction")
-    scatter_axis.set_xlim(0, limit)
-    scatter_axis.set_ylim(0, limit)
-    scatter_axis.set_xlabel("Predicted reviews per month")
-    scatter_axis.set_ylabel("Actual reviews per month")
-    scatter_axis.legend(loc="upper left")
-    table_axis.axis("off")
-    _draw_table(table_axis, _coefficient_rows(result), ["Term", "Estimate", "Std error", "t value"],
-                column_widths=[0.42, 0.2, 0.2, 0.18], font_size=9, row_height=0.07)
-    table_axis.text(0, 0.55, (
-        f"R² = {result.r_squared:.3f}   ·   RMSE = {result.rmse:.2f}\n"
-        f"n = {result.observations:,} listings\n\n"
-        "Each additional review adds about 0.02 reviews\n"
-        "per month; each extra required night removes\n"
-        "about 0.01. The model explains about 40% of\n"
-        "the variation in review activity."
-    ), fontsize=10, color=INK, transform=table_axis.transAxes, va="top")
-    return _finish(figure, "Regression 2: Reviews per Month",
-                   "Reviews per month on number of reviews, minimum nights and availability (multiple linear regression).")
+    estimates = result.coefficients["estimate"]
+    effects = pd.Series({
+        "10 more total reviews": estimates[NUMBER_OF_REVIEWS_COLUMN] * 10,
+        "7 more minimum nights": estimates[MINIMUM_NIGHTS_COLUMN] * 7,
+        "30 more days available": estimates[AVAILABILITY_COLUMN] * 30,
+    })
+    figure, (chart_axis, text_axis) = plt.subplots(1, 2, figsize=PAGE_SIZE, gridspec_kw={"width_ratios": [1.3, 1]})
+    chart_axis.barh(effects.index[::-1], effects[::-1], height=0.5,
+                    color=[PRIMARY if v > 0 else ACCENT for v in effects[::-1]])
+    chart_axis.axvline(0, color=INK_SECONDARY, linewidth=0.8)
+    for y, value in enumerate(effects[::-1]):
+        chart_axis.text(value + (0.006 if value >= 0 else -0.006), y, f"{value:+.2f} reviews/month",
+                        va="center", ha="left" if value >= 0 else "right", fontsize=9.5, color=INK_SECONDARY)
+    span = effects.abs().max() * 2.4
+    chart_axis.set_xlim(-span, span)
+    chart_axis.set_xlabel("Change in reviews per month")
+    chart_axis.grid(axis="x")
+    chart_axis.grid(axis="y", visible=False)
+    text_axis.axis("off")
+    _note(text_axis, 0, 1.0, (
+        "We used reviews per month as a sign of how often a listing gets booked, and asked what makes it go up "
+        "or down.\n\n"
+        "Listings with more total reviews get booked more often. Listings that demand longer minimum stays "
+        "get booked less often. Being available more days of the year helps only a little.\n\n"
+        f"Together these three details explain about {result.r_squared:.0%} of the difference in how busy "
+        "listings are. The rest comes from things not in the data, such as photos, location or the host."
+    ), width=44, heading="What this means")
+    return _finish(figure, "Prediction 2: What Makes a Listing Busy?",
+                   "How each change, on its own, shifts the number of reviews a listing gets each month.")
 
 
 @_styled
 def price_regression_page(data: pd.DataFrame, result: stats.RegressionResult) -> Figure:
-    figure, (table_axis, chart_axis) = plt.subplots(1, 2, figsize=PAGE_SIZE, gridspec_kw={"width_ratios": [1.25, 1]})
-    table_axis.axis("off")
-    _draw_table(table_axis, _coefficient_rows(result), ["Term", "Estimate", "Std error", "t value"],
-                column_widths=[0.5, 0.18, 0.17, 0.15], font_size=8, row_height=0.058)
-    groups = stats.price_by_group(data, "neighbourhood group")
-    chart_axis.barh([g.title() for g in groups.index][::-1], groups["mean"][::-1], color=BLUE, height=0.6)
-    for y, value in enumerate(groups["mean"][::-1]):
-        chart_axis.text(value + 8, y, f"${value:,.0f}", va="center", fontsize=9, color=INK_SECONDARY)
-    chart_axis.set_xlim(0, groups["mean"].max() * 1.18)
-    chart_axis.set_title("Average price by borough", fontsize=10)
-    chart_axis.grid(axis="x")
-    chart_axis.grid(axis="y", visible=False)
-    chart_axis.text(0, -0.16, (
-        f"R² = {result.r_squared:.4f}: room type, borough, reviews, minimum stay,\n"
-        "availability, host size and building age together explain\n"
-        "almost none of the variation in price."
-    ), transform=chart_axis.transAxes, fontsize=9.5, color=INK, va="top")
-    return _finish(figure, "Regression 3: Price on Listing Features",
-                   "Baselines: entire home/apt and Manhattan. Every effect is a few dollars on a ~\\$625 average price.")
+    figure, axes = plt.subplots(1, 3, figsize=PAGE_SIZE, gridspec_kw={"width_ratios": [1, 1, 1.05]})
+    overall = pd.to_numeric(data[PRICE_COLUMN], errors="coerce").mean()
+    for axis, group, title in ((axes[0], BOROUGH_COLUMN, "By borough"), (axes[1], ROOM_TYPE_COLUMN, "By room type")):
+        means = stats.price_by_group(data, group)["mean"]
+        axis.barh([g.title() for g in means.index][::-1], means[::-1], color=PRIMARY, height=0.6)
+        for y, value in enumerate(means[::-1]):
+            axis.text(value + 15, y, f"${value:,.0f}", va="center", fontsize=9, color=INK_SECONDARY)
+        axis.axvline(overall, color=ACCENT, linewidth=1.2, linestyle="--")
+        axis.set_xlim(0, 900)
+        axis.set_title(title, fontsize=10.5)
+        axis.set_xlabel("Average nightly price ($)")
+        axis.tick_params(axis="y", labelsize=8.5)
+        axis.grid(axis="x")
+        axis.grid(axis="y", visible=False)
+    axes[2].axis("off")
+    _note(axes[2], 0.04, 1.0, (
+        f"Every bar is close to the overall average of {_money(overall)} (dashed line). A Manhattan "
+        "apartment costs about the same as a shared room in Staten Island.\n\n"
+        "We also checked whether reviews, rating, minimum stay, availability, host size or building age "
+        f"help predict price. Together they explain less than {max(result.r_squared, 0.001):.1%} of the "
+        "difference in prices: essentially nothing.\n\n"
+        "In real life these things matter a lot, so the prices in this dataset were likely randomly "
+        "generated. Conclusions about price should be treated with caution."
+    ), width=34, heading="What this means")
+    return _finish(figure, "Prediction 3: What Drives the Price?",
+                   "Nothing in the data does. Prices look the same whatever the location or room type.")
 
 
 def create_statistics_report(data: pd.DataFrame, output_path: str | Path | None = None) -> Path:
@@ -236,13 +344,14 @@ def create_statistics_report(data: pd.DataFrame, output_path: str | Path | None 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     regressions = stats.project_regressions(data)
     pages = (
-        ("Summary statistics", lambda: summary_page(data)),
-        ("Distributions", lambda: distribution_page(data)),
-        ("Outliers", lambda: outlier_page(data)),
-        ("Correlation matrix", lambda: correlation_page(data)),
-        ("Regression: service fee", lambda: fee_regression_page(data, regressions["service fee ~ price"])),
-        ("Regression: reviews per month", lambda: reviews_regression_page(data, regressions["reviews per month ~ activity"])),
-        ("Regression: price", lambda: price_regression_page(data, regressions["price ~ listing features"])),
+        ("Overview", lambda: overview_page(data, regressions)),
+        ("The typical listing", lambda: summary_page(data)),
+        ("How values are spread", lambda: distribution_page(data)),
+        ("Unusual listings", lambda: outlier_page(data)),
+        ("What moves together", lambda: correlation_page(data)),
+        ("Prediction: service fee", lambda: fee_regression_page(data, regressions["service fee ~ price"])),
+        ("Prediction: busy listings", lambda: reviews_regression_page(data, regressions["reviews per month ~ activity"])),
+        ("Prediction: price", lambda: price_regression_page(data, regressions["price ~ listing features"])),
     )
     with PdfPages(output_path) as pdf:
         for title, make_page in pages:

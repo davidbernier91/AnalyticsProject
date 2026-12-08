@@ -10,23 +10,18 @@ This guide walks through the code of the NYC Airbnb project. For each requiremen
 
 | Rubric item (points) | Brief asks for | Where in the code | Where to see the result |
 |---|---|---|---|
-| **API** (17) | Import the data with API code, from an online source | [ingestion.py](airbnb_analysis/ingestion.py): `download_latest_dataset()` | Notebook Step 1 |
-| **Cleanup** (17) | Fix column names; standardize; handle missing data; remove unnecessary rows/columns; report records deleted or updated | [cleaning.py](airbnb_analysis/cleaning.py): `clean_airbnb_data_with_log()` | Notebook Step 2 · `reports/cleaning_change_log.csv` · `reports/data_cleaning_comparison.pdf` |
-| **Stats** (17) | Counts, min, max, range, standard deviation, distribution, outliers, correlation, regression | [stats.py](airbnb_analysis/stats.py), [stats_report.py](airbnb_analysis/stats_report.py) | Notebook Step 3 · `reports/statistical_analysis.pdf` |
-| **Visualization** (17) | At least 3 key findings, graphed with Matplotlib or similar | [visualization.py](airbnb_analysis/visualization.py) | Notebook Step 4 · `reports/airbnb_listings_report.pdf` + `.html` (Plotly) |
-| **Database** (17) | Export the cleaned data to a database; submit the export file | [database.py](airbnb_analysis/database.py): `create_database()`, `export_sql_dump()` | Notebook Step 5 · `data/processed/airbnb_listings.db` and `.sql` |
+| **API** (17) | Import the data with API code, from an online source | [ingestion.py](airbnb_analysis/ingestion.py): `download_latest_dataset()` | Console output of `python main.py` · `data/raw/airbnb_listings.csv` |
+| **Cleanup** (17) | Fix column names; standardize; handle missing data; remove unnecessary rows/columns; report records deleted or updated | [cleaning.py](airbnb_analysis/cleaning.py): `clean_airbnb_data_with_log()` | `reports/cleaning_change_log.csv` · `reports/data_cleaning_comparison.pdf` |
+| **Stats** (17) | Counts, min, max, range, standard deviation, distribution, outliers, correlation, regression | [stats.py](airbnb_analysis/stats.py), [stats_report.py](airbnb_analysis/stats_report.py) | `reports/statistical_analysis.pdf` |
+| **Visualization** (17) | At least 3 key findings, graphed with Matplotlib or similar | [visualization.py](airbnb_analysis/visualization.py) | `reports/airbnb_listings_report.pdf` + `.html` (Plotly) |
+| **Database** (17) | Export the cleaned data to a database; submit the export file | [database.py](airbnb_analysis/database.py): `create_database()`, `export_sql_dump()` | `data/processed/airbnb_listings.db` and `.sql` |
 | **Write-up and presentation** (15) | One-page summary; 5–7 minute presentation | [docs/executive_summary.md](docs/executive_summary.md) | `docs/executive_summary.pdf` / `.docx` |
 
 ---
 
 ## How the pipeline runs
 
-There are two ways to run the same code:
-
-- **The notebook** [CIS9650_Airbnb_Project.ipynb](CIS9650_Airbnb_Project.ipynb), the course submission. It calls each step in order and shows its output, with explanations in between.
-- **The script** [main.py](main.py), which runs everything end to end with `python main.py`, then serves a local web page.
-
-Both call the same functions in the `airbnb_analysis` package, so the results are identical. The notebook stays short because it calls the package instead of repeating its code.
+Run everything with `python main.py`. The script [main.py](main.py) only calls functions in the `airbnb_analysis` package, one step after another, and prints progress and the cleaning change log as it goes.
 
 ```
 Kaggle API ─▶ raw DataFrame ─▶ cleaning ─▶ cleaned DataFrame ─┬─▶ cleaned CSV
@@ -105,7 +100,8 @@ The function is cached (`@lru_cache`), because many values repeat, such as borou
   - each column's type, missing values and distinct values
   - numeric statistics before and after
   - category labels before and after
-- The notebook's Step 2 shows the profile first (types, missing values, duplicates, misspelled boroughs, prices stored as text, emoji in names), then the change log and before-and-after examples.
+
+  The same tables also appear in the **Data cleaning comparison** tab of `reports/airbnb_listings_report.html`. `comparison_tables()` builds them once; the PDF draws them with Matplotlib, and `comparison_html()` turns them into HTML tables.
 
 ### Data-quality findings from profiling
 
@@ -118,17 +114,17 @@ The function is cached (`@lru_cache`), because many values repeat, such as borou
 
 **Files:** [stats.py](airbnb_analysis/stats.py) computes the statistics. [stats_report.py](airbnb_analysis/stats_report.py) draws them into `reports/statistical_analysis.pdf`.
 
-Each function takes the cleaned DataFrame and returns a pandas table, so the same results appear in the notebook and in the PDF. Only pandas and NumPy are used.
+Each function takes the cleaned DataFrame and returns a pandas table, which the PDF report draws. Only pandas and NumPy are used.
 
 | Brief asks for | Function | What it returns |
 |---|---|---|
-| Counts | `summary_statistics()` (count, missing), `category_counts()` | Count and share of each borough, room type, cancellation policy, etc. |
+| Counts | `summary_statistics()` | Count and missing values per numeric column |
 | Min, max, range | `summary_statistics()` | `min`, `max`, `range = max − min` per numeric column |
 | Standard deviation | `summary_statistics()` | `std`, plus mean, quartiles and median |
 | Distribution | `summary_statistics()` (skew, kurtosis); `distribution_page()` | Histograms with mean and median lines |
 | Outliers | `outlier_summary()`; `outlier_page()` | IQR rule (Tukey fences: below Q1 − 1.5 × IQR or above Q3 + 1.5 × IQR) and z-score (\|z\| > 3) counts, with box plots |
 | Correlation | `correlation_matrix()`, `strongest_correlations()`; `correlation_page()` | Pearson matrix and a heatmap |
-| Regression | `linear_regression()`, `project_regressions()`, `regression_summary()` | Ordinary least squares: coefficients, standard errors, t values, R², RMSE |
+| Regression | `linear_regression()`, `project_regressions()` | Ordinary least squares: coefficients, standard errors, t values, R², RMSE |
 | Group comparisons | `price_by_group()` | Price count, mean, std, min, median and max by borough or room type |
 
 ### How the regression works
@@ -159,9 +155,9 @@ It then solves the least-squares problem with `numpy.linalg.lstsq`. Standard err
 
 ## Step 4: Visualization
 
-**File:** [visualization.py](airbnb_analysis/visualization.py) · **Entry point:** `create_visualization_report()` writes `reports/airbnb_listings_report.pdf` and the interactive `reports/airbnb_listings_report.html` (11 charts, drawn with Plotly)
+**File:** [visualization.py](airbnb_analysis/visualization.py) · **Entry point:** `create_visualization_report()` writes `reports/airbnb_listings_report.pdf` and the interactive `reports/airbnb_listings_report.html` (10 charts, drawn with Plotly). The HTML page has two tabs: **Charts** and **Data cleaning comparison** (the tables from the comparison PDF)
 
-The brief requires at least 3 key findings. The notebook's Step 4 shows these three:
+The brief requires at least 3 key findings. The report shows these three:
 
 | Key finding | Chart function |
 |---|---|
@@ -176,12 +172,11 @@ The brief requires at least 3 key findings. The notebook's Step 4 shows these th
 - price spread by room type
 - availability versus price
 - monthly review activity
-- listing profiles
 
 **How the charts are built:**
 - All charts share one style (`STYLE`, applied through the `@_styled` decorator) and one helper for titles (`_finish()`), so they look consistent.
-- Each `plot_…` function returns a Plotly `Figure`. The report builder writes them all to one interactive HTML page and, through Kaleido (which uses Google Chrome), exports each as a PDF page that pypdf merges into one file. The notebook displays them inline, with hover.
-- The statistics PDF ([stats_report.py](airbnb_analysis/stats_report.py)) reuses the same style. It adds a summary table, histograms, an outlier table with box plots, a correlation heatmap and one page per regression.
+- Each `plot_…` function returns a Plotly `Figure`. The report builder writes them all to one interactive HTML page and, through Kaleido (which uses Google Chrome), exports each as a PDF page that pypdf merges into one file.
+- The statistics PDF ([stats_report.py](airbnb_analysis/stats_report.py)) reuses the same style. It is written for non-technical readers: a key-findings page, a plain-language summary table, histograms, a chart of unusual values, the most closely linked pairs of columns, and one page per regression, each with a "What this means" box instead of coefficient tables.
 
 ---
 
@@ -189,8 +184,6 @@ The brief requires at least 3 key findings. The notebook's Step 4 shows these th
 
 **File:** [database.py](airbnb_analysis/database.py)
 
-| Function | What it does |
-|---|---|
 The database layer uses **[SQLAlchemy](https://www.sqlalchemy.org/) 2.0**. The `Listing` ORM model is the single description of the `listings` table: SQLAlchemy creates the schema from it, and the same column types drive how incoming values are checked.
 
 | Function | What it does |
@@ -205,8 +198,6 @@ The database layer uses **[SQLAlchemy](https://www.sqlalchemy.org/) 2.0**. The `
 - **Keys and constraints:** `id` is the primary key; required columns are `NOT NULL`; yes/no columns are stored as `'True'`/`'False'` text and limited to those values by `CHECK` constraints (a custom `TrueFalseText` type converts them to Python booleans).
 - **Indexes** on host id, borough and room type, for fast grouping.
 - **Checked rows:** `to_listing_row()` converts each row of the cleaned DataFrame or CSV to the model's types. If a value has the wrong type or a required value is missing, the load stops with a clear error naming the row and column.
-
-The notebook's Step 5 builds the database, prints the schema SQLAlchemy generated, runs two SQL queries (listings and average price by borough and room type, and the largest hosts), and repeats a query with SQLAlchemy expressions.
 
 ---
 
@@ -237,9 +228,9 @@ The notebook's Step 5 builds the database, prints the schema SQLAlchemy generate
 
 | Brief requires | File | Status |
 |---|---|---|
-| Jupyter Notebook (`.ipynb`) | `CIS9650_Airbnb_Project.ipynb` (executed, with outputs) | ✅ Ready (add team names in the first cell) |
+| Jupyter Notebook (`.ipynb`) | — (removed; `main.py` runs the pipeline) | ❌ Not included |
 | Database export file | `data/processed/airbnb_listings.db` (and `airbnb_listings.sql`) | ✅ Ready |
 | Summary (`.doc` or `.pdf`) | `docs/executive_summary.pdf` / `.docx` | ⚠️ Fill in team names and roles |
 | Recording (`.mp4`), if not presenting live | — | ⬜ To do |
 
-**To regenerate everything:** run `python main.py`, or run all cells of the notebook. Both download the latest data and rebuild every output.
+**To regenerate everything:** run `python main.py`. It downloads the latest data and rebuilds every output.

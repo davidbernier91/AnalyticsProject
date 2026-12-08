@@ -1,7 +1,7 @@
 """Statistical analysis of the cleaned listings (project Step 3).
 
 Every function takes the cleaned DataFrame and returns a pandas object, so the
-results can be shown in the notebook, printed, or drawn into the PDF report.
+results can be printed or drawn into the PDF report.
 Only pandas and NumPy are used: regressions are ordinary least squares solved
 with ``numpy.linalg.lstsq``.
 """
@@ -40,13 +40,6 @@ NUMERIC_COLUMNS = (
     AVAILABILITY_COLUMN,
     CONSTRUCTION_YEAR_COLUMN,
 )
-CATEGORY_COLUMNS = (
-    BOROUGH_COLUMN,
-    ROOM_TYPE_COLUMN,
-    "cancellation policy",
-    "instant bookable",
-    "host identity verified",
-)
 
 
 def _numeric(data: pd.DataFrame) -> pd.DataFrame:
@@ -76,16 +69,6 @@ def summary_statistics(data: pd.DataFrame) -> pd.DataFrame:
     summary["kurtosis"] = numbers.kurt()
     summary.index.name = "column"
     return summary
-
-
-def category_counts(data: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """Counts and shares of each value in the main categorical columns."""
-    result = {}
-    for column in CATEGORY_COLUMNS:
-        if column in data.columns:
-            counts = data[column].astype("string").fillna("(missing)").value_counts()
-            result[column] = pd.DataFrame({"count": counts, "share": counts / counts.sum()})
-    return result
 
 
 def price_by_group(data: pd.DataFrame, group: str) -> pd.DataFrame:
@@ -247,16 +230,3 @@ def project_regressions(data: pd.DataFrame) -> dict[str, RegressionResult]:
             categorical=[ROOM_TYPE_COLUMN, BOROUGH_COLUMN],
         ),
     }
-
-
-def regression_summary(results: dict[str, RegressionResult]) -> pd.DataFrame:
-    """One row per regression: observations, R², adjusted R², RMSE."""
-    return pd.DataFrame({
-        name: {
-            "observations": r.observations,
-            "R²": r.r_squared,
-            "adjusted R²": r.adjusted_r_squared,
-            "RMSE": r.rmse,
-        }
-        for name, r in results.items()
-    }).T

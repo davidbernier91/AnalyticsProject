@@ -221,15 +221,27 @@ def describe_schema(database_path: str | Path | None = None) -> dict[str, list[t
 # --------------------------------------------------------------------------- #
 # Page
 # --------------------------------------------------------------------------- #
+# Menu names for the PDF reports; any other PDF is named from its file name.
+REPORT_LABELS = {
+    "airbnb_listings_report": "Listing Report",
+    "statistical_analysis": "Statistical Analysis",
+    "data_cleaning_comparison": "Data Cleaning Comparison",
+}
+
+
 def _pdf_links(pdf_paths: Iterable[Path]) -> str:
-    items = []
+    """A drop-down menu with one option per PDF report."""
+    options = []
     for path in pdf_paths:
         if not path.exists():
             continue
-        label = html.escape(path.stem.replace("_", " ").title())
+        label = html.escape(REPORT_LABELS.get(path.stem, path.stem.replace("_", " ").title()))
         href = f"/reports/{html.escape(path.name)}"
-        items.append(f'<button class="tab" data-src="{href}">{label}</button>')
-    return "".join(items) or '<p class="empty">No PDF reports found.</p>'
+        options.append(f'<option value="{href}">{label}</option>')
+    if not options:
+        return '<p class="empty">No PDF reports found.</p>'
+    return ('<label class="select-wrap"><span class="visually-hidden">Report</span>'
+            f'<select id="report-select" class="select">{"".join(options)}</select></label>')
 
 
 def _table_buttons(schema: dict[str, list[tuple[str, str]]]) -> str:
@@ -506,6 +518,15 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   .tab {{ flex:none; border:0; background:transparent; color:var(--slate); border-radius:999px; padding:5px 12px; cursor:pointer; font-size:13px; font-weight:500; white-space:nowrap; transition:background .15s, color .15s, box-shadow .15s; }}
   .tab:hover {{ color:var(--navy); }}
   .tab.active {{ background:#fff; color:var(--accent); font-weight:600; box-shadow:0 2px 5px -1px rgba(50,50,93,.18), 0 1px 3px -1px rgba(0,0,0,.2); }}
+  .select-wrap {{ position:relative; display:inline-flex; min-width:0; }}
+  .select-wrap::after {{ content:""; position:absolute; right:13px; top:50%; width:6px; height:6px; margin-top:-5px;
+    border-right:2px solid var(--slate); border-bottom:2px solid var(--slate); transform:rotate(45deg); pointer-events:none; }}
+  .select {{ appearance:none; -webkit-appearance:none; min-width:0; max-width:100%; border:0; border-radius:999px;
+    background:#f0f3f7; color:var(--navy); font:inherit; font-size:13px; font-weight:600; padding:7px 34px 7px 14px;
+    cursor:pointer; text-overflow:ellipsis; transition:box-shadow .15s, background .15s; }}
+  .select:hover {{ background:#e8ecf2; }}
+  .select:focus-visible {{ outline:none; box-shadow:0 0 0 3px var(--accent-soft), inset 0 0 0 1px var(--accent); }}
+  .visually-hidden {{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }}
   .empty {{ margin:0; padding:4px 10px; color:var(--muted); font-size:13px; }}
 
   .btn {{ flex:none; display:inline-flex; align-items:center; gap:5px; border:0; border-radius:999px; padding:6px 12px; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; text-decoration:none; transition:background .15s, box-shadow .15s, color .15s, opacity .15s; }}
@@ -575,7 +596,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
 <main id="split">
   <section id="reports-panel" aria-label="Reports">
     <div class="toolbar">
-      <div class="tabs">{pdf_links}</div>
+      {pdf_links}
       <span class="spacer"></span>
       {chart_page_link}
       <a class="btn btn-secondary" id="open-pdf" href="#" target="_blank" rel="noopener" title="Open in new tab" hidden>↗<span class="label"> Open</span></a>
@@ -627,7 +648,8 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
 <script src="{ag_grid_url}"></script>
 <script>
 const viewer = document.getElementById("viewer");
-const tabs = [...document.querySelectorAll(".tab[data-src]")];
+const reportSelect = document.getElementById("report-select");
+const selectedReport = () => reportSelect && reportSelect.selectedOptions[0];
 const pdfjsReady = import({pdfjs_url}).then(lib => {{
   lib.GlobalWorkerOptions.workerSrc = {pdfjs_worker_url};
   return lib;
@@ -662,13 +684,15 @@ async function renderPreview(src) {{
 }}
 
 const openLink = document.getElementById("open-pdf");
-tabs.forEach(tab => tab.addEventListener("click", () => {{
-  tabs.forEach(t => t.classList.toggle("active", t === tab));
-  openLink.href = tab.dataset.src;
+function showSelectedReport() {{
+  openLink.href = reportSelect.value;
   openLink.hidden = false;
-  renderPreview(tab.dataset.src);
-}}));
-if (tabs.length) tabs[0].click();
+  renderPreview(reportSelect.value);
+}}
+if (reportSelect) {{
+  reportSelect.addEventListener("change", showSelectedReport);
+  showSelectedReport();
+}}
 else viewer.innerHTML = '<p class="msg">No PDF reports found.</p>';
 
 // Pages are drawn at the panel's width: redraw sharp after a resize.
@@ -679,10 +703,10 @@ new ResizeObserver(() => {{
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {{
     lastWidth = viewer.clientWidth;
-    const active = tabs.find(t => t.classList.contains("active"));
+    const active = selectedReport();
     if (active) {{
       const fraction = viewer.scrollTop / Math.max(1, viewer.scrollHeight);
-      renderPreview(active.dataset.src).then(() => {{ viewer.scrollTop = fraction * viewer.scrollHeight; }});
+      renderPreview(active.value).then(() => {{ viewer.scrollTop = fraction * viewer.scrollHeight; }});
     }}
   }}, 250);
 }}).observe(viewer);
@@ -690,11 +714,11 @@ new ResizeObserver(() => {{
 const modal = document.getElementById("pdf-modal");
 const modalViewer = document.getElementById("modal-viewer");
 function openModal() {{
-  const active = tabs.find(t => t.classList.contains("active"));
+  const active = selectedReport();
   if (!active) return;
   document.getElementById("modal-title").textContent = active.textContent;
-  modalViewer.src = active.dataset.src + "#view=FitH";  // open zoomed to page width
-  document.getElementById("modal-open").href = active.dataset.src;
+  modalViewer.src = active.value + "#view=FitH";  // open zoomed to page width
+  document.getElementById("modal-open").href = active.value;
   modal.showModal();
 }}
 viewer.addEventListener("click", openModal);

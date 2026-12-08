@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 from cycler import cycler
 from matplotlib.figure import Figure
 
-from .palette import BASELINE, BLUE, GRIDLINE, INK, INK_SECONDARY, ORANGE, SURFACE
+from .palette import BASELINE, PRIMARY, GRIDLINE, INK, INK_SECONDARY, ACCENT, SURFACE
 
 PAGE_SIZE = (11, 7)
 STYLE = {
@@ -33,7 +33,7 @@ STYLE = {
     "axes.titleweight": "bold",
     "axes.titlelocation": "left",
     "axes.titlecolor": INK,
-    "axes.prop_cycle": cycler(color=[BLUE, ORANGE]),
+    "axes.prop_cycle": cycler(color=[PRIMARY, ACCENT]),
     "xtick.color": INK_SECONDARY,
     "ytick.color": INK_SECONDARY,
     "xtick.labelsize": 9,

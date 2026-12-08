@@ -2,7 +2,6 @@
 
 This project downloads the latest New York City Airbnb listings dataset from Kaggle, cleans it, runs a statistical analysis, creates PDF reports, and exports the cleaned data to a SQLite database through SQLAlchemy.
 
-- **Notebook (course submission):** `CIS9650_Airbnb_Project.ipynb` walks through every project step with its outputs.
 - **Code walkthrough:** `PROJECT_GUIDE.md` explains each module and how it maps to the project requirements.
 - **Executive summary:** `docs/executive_summary.pdf` (also `.docx` and `.md`).
 
@@ -35,19 +34,13 @@ This project downloads the latest New York City Airbnb listings dataset from Kag
 	pip install -r requirements.txt
 	```
 
-4. Run the program from the project root. It downloads `Airbnb_Open_Data.csv` from the latest version of the Kaggle dataset:
+4. Run the pipeline. It downloads `Airbnb_Open_Data.csv` from the latest version of the Kaggle dataset and rebuilds every output:
 
 	```bash
 	python main.py
 	```
 
-	When it finishes, it serves a local web page (PDF reports and a searchable database grid) until you press Ctrl+C.
-
-5. Or open the notebook instead (needs Jupyter, e.g. `pip install notebook`):
-
-	```bash
-	jupyter notebook CIS9650_Airbnb_Project.ipynb
-	```
+	The last step serves a local web page (PDF reports and a searchable database grid) and keeps running until you press Ctrl+C.
 
 Generated files are organized by purpose:
 
@@ -56,7 +49,7 @@ Generated files are organized by purpose:
 - `data/processed/airbnb_listings.db` (SQLite database, table `listings`)
 - `data/processed/airbnb_listings.sql` (the same database as a SQL script: `sqlite3 new.db < airbnb_listings.sql`)
 - `reports/cleaning_change_log.csv` (rows deleted and values updated by each cleaning step)
-- `reports/airbnb_listings_report.pdf` (11 charts) and `reports/airbnb_listings_report.html` (the same charts, interactive)
+- `reports/airbnb_listings_report.pdf` (10 charts) and `reports/airbnb_listings_report.html` (the same charts, interactive, plus a **Data cleaning comparison** tab)
 - `reports/statistical_analysis.pdf` (summary statistics, distributions, outliers, correlation, regressions)
 - `reports/data_cleaning_comparison.pdf` (original vs. cleaned data)
 
@@ -95,7 +88,6 @@ The PDF contains charts for:
 - Availability versus price, colored by room type
 - Monthly review activity
 - Listings by host size
-- Listing profiles across numeric features
 
 The comparison PDF shows the original data next to the cleaned data:
 

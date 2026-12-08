@@ -1,26 +1,39 @@
 """Colors shared by every report, whichever library draws the chart."""
 
+# Airbnb brand colors: Rausch (coral), Babu (teal), Arches (orange), Hof and
+# Foggy (text grays). Every chart color below is built from these.
+RAUSCH = "#ff5a5f"
+BABU = "#00a699"
+BABU_DARK = "#008489"
+ARCHES = "#fc642d"
+HOF = "#484848"
+FOGGY = "#767676"
+
 # Chart chrome and ink: recessive grid and axes so the data carries the page.
 SURFACE = "#ffffff"
-INK = "#191919"
-INK_SECONDARY = "#666666"
-GRIDLINE = "#e7e7e7"
-BASELINE = "#c2c2c2"
-CONTEXT = "#d4d4d4"
+INK = HOF
+INK_SECONDARY = FOGGY
+GRIDLINE = "#ebebeb"
+BASELINE = "#c4c4c4"
+CONTEXT = "#d8d8d8"
 
-# Categorical slots (fixed order, colorblind-validated): blue, orange.
-BLUE = "#257de0"
-ORANGE = "#f47230"
+# Main data color and the contrasting color for reference lines (averages, fits).
+PRIMARY = RAUSCH
+ACCENT = BABU_DARK
 
-# Single-hue sequential ramp for magnitude (light -> dark blue).
-BLUE_RAMP = (
-    "#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced",
-    "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e",
+# Single-hue sequential ramp for magnitude (light -> dark Rausch), interpolated
+# in OKLab; PRIMARY sits at index 7. Validated: monotone lightness, one hue.
+SEQUENTIAL_RAMP = (
+    "#ffe8e8", "#ffd6d4", "#ffc3c0", "#ffb0ad", "#ff9c99", "#ff8886", "#ff7273",
+    "#ff5a5f", "#e74d52", "#cf4045", "#b73438", "#a0272c", "#8a1a20",
 )
+# Rausch dark enough for link and tab text on white (WCAG >= 4.5:1).
+TEXT_ACCENT = SEQUENTIAL_RAMP[10]
 
-# Categorical slots in fixed order (validated: adjacent CVD ΔE >= 11.8).
-# The lighter slots sit below 3:1 on white, so charts using them carry labels.
-CATEGORICAL = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac")
+# Categorical slots in fixed order: Rausch, Babu, amber, plum, Arches.
+# Validated: lightness band, chroma floor, adjacent CVD ΔE >= 11.0. The amber
+# sits below 3:1 on white, so charts using it carry labels.
+CATEGORICAL = (RAUSCH, BABU, "#e6a000", "#9b3b8a", ARCHES)
 
 # Each room type and borough keeps one color in every chart, whatever its rank.
 ROOM_TYPE_COLORS = {
@@ -38,10 +51,11 @@ BOROUGH_COLORS = {
 }
 MISSING_COLOR = "#9c9c9c"
 
-# Diverging blue (cheaper) <-> red (pricier) with a neutral gray midpoint.
-DIVERGING = ("#1757ac", "#84b9f3", "#efefef", "#f29a9a", "#c7282b")
-# Four price bands for small dots: no gray midpoint, which vanishes on white.
-PRICE_BANDS = ("#1757ac", "#84b9f3", "#f29a9a", "#c7282b")
+# Diverging teal (cheaper) <-> Rausch red (pricier) with a neutral gray midpoint.
+DIVERGING = ("#00777a", "#7fd0c8", "#efefef", "#ffa9ab", "#c4262c")
+# Four price bands for small dots: no gray midpoint, which vanishes on white;
+# every step clears 2.5:1 against the surface.
+PRICE_BANDS = ("#00777a", "#4fb3aa", "#f77b7f", "#c4262c")
 
 
 def entity_color(colors: dict[str, str], value: object) -> str:

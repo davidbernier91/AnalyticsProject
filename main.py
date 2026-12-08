@@ -70,7 +70,7 @@ def main() -> None:
 
     from airbnb_analysis.visualization import create_visualization_report
 
-    report_path = create_visualization_report(cleaned_data)
+    report_path = create_visualization_report(cleaned_data, original_data=data, change_log=change_log)
 
     print(CREATE_COMPARISON_MESSAGE, flush=True)
     from airbnb_analysis.comparison import create_comparison_report

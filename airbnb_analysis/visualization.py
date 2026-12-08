@@ -24,30 +24,28 @@ from .config import (
     LAST_REVIEW_COLUMN,
     LATITUDE_COLUMN,
     LONGITUDE_COLUMN,
-    MINIMUM_NIGHTS_COLUMN,
     NEIGHBOURHOOD_COLUMN,
-    NUMBER_OF_REVIEWS_COLUMN,
     PRICE_COLUMN,
+    RAW_DATA_PATH,
     REPORT_HTML_PATH,
     REPORT_PATH,
-    REVIEW_RATING_COLUMN,
-    REVIEWS_PER_MONTH_COLUMN,
     ROOM_TYPE_COLUMN,
 )
 from .palette import (
     BASELINE,
-    BLUE,
-    BLUE_RAMP,
+    PRIMARY,
+    SEQUENTIAL_RAMP,
     BOROUGH_COLORS,
     CONTEXT,
     DIVERGING,
     GRIDLINE,
     INK,
     INK_SECONDARY,
-    ORANGE,
+    ACCENT,
     PRICE_BANDS,
     ROOM_TYPE_COLORS,
     SURFACE,
+    TEXT_ACCENT,
     entity_color,
     with_alpha,
 )
@@ -63,9 +61,8 @@ def _colorscale(colors) -> list[list]:
     return [[i / (len(colors) - 1), color] for i, color in enumerate(colors)]
 
 
-SEQUENTIAL = _colorscale(BLUE_RAMP)
 # Small marks on white need their lightest step to stay visible.
-VISIBLE_RAMP = BLUE_RAMP[3:]
+VISIBLE_RAMP = SEQUENTIAL_RAMP[3:]
 
 # Degrees of longitude are shorter than degrees of latitude at NYC's latitude.
 NYC_ASPECT = 1 / np.cos(np.radians(40.7))
@@ -90,7 +87,7 @@ pio.templates["airbnb"] = go.layout.Template(
         font=dict(family=FONT, size=12, color=INK),
         paper_bgcolor=SURFACE,
         plot_bgcolor=SURFACE,
-        colorway=[BLUE, ORANGE],
+        colorway=[PRIMARY, ACCENT],
         xaxis=dict(_AXIS, showgrid=False),
         yaxis=dict(_AXIS, showgrid=True),
         legend=dict(
@@ -182,7 +179,7 @@ def _stepped_colorscale(colors) -> list[list]:
     return scale
 
 
-def _horizontal_bars(labels, values, value_labels, hover_text, colors=BLUE) -> go.Figure:
+def _horizontal_bars(labels, values, value_labels, hover_text, colors=PRIMARY) -> go.Figure:
     """Sorted horizontal bars (largest on top) with a direct value label on each."""
     figure = go.Figure(
         go.Bar(
@@ -310,7 +307,7 @@ def plot_price_distribution(data: pd.DataFrame) -> go.Figure:
     figure.update_yaxes(title_text="Number of listings", tickformat=",.0f")
     return _finish(figure, "Nightly Price Distribution",
                    f"{len(prices):,} listings grouped into 40 price bands, colored by "
-                   "price quarter from cheapest (dark blue) to priciest (dark red).")
+                   "price quarter from cheapest (dark teal) to priciest (dark red).")
 
 
 def plot_price_map(data: pd.DataFrame) -> go.Figure:
@@ -351,7 +348,7 @@ def plot_price_map(data: pd.DataFrame) -> go.Figure:
     )
     _hide_map_axes(figure)
     return _finish(figure, "Where Listings Are, and What They Cost",
-                   "Each dot is one listing, colored by price quarter: blue is cheaper, red is pricier.",
+                   "Each dot is one listing, colored by price quarter: teal is cheaper, red is pricier.",
                    width=MAP_SIZE, height=MAP_SIZE)
 
 
@@ -501,7 +498,7 @@ def plot_neighbourhood_price_heatmap(data: pd.DataFrame) -> go.Figure:
                         tickfont=dict(size=12, color=INK))
     return _finish(figure, "Median Nightly Price by Room Type and Neighbourhood",
                    "The 12 busiest neighbourhoods, busiest on the left. Red is pricier and "
-                   "blue cheaper than the city median; – means no listings of that type.",
+                   "teal cheaper than the city median; – means no listings of that type.",
                    width=1300, height=650)
 
 
@@ -623,7 +620,7 @@ def plot_review_activity_timeline(data: pd.DataFrame) -> go.Figure:
         x=monthly_reviews.index,
         y=monthly_reviews.values,
         width=24 * 24 * 60 * 60 * 1000,  # 24 days, in milliseconds
-        marker=dict(color=BLUE_RAMP[4]),
+        marker=dict(color=SEQUENTIAL_RAMP[4]),
         name="Listings last reviewed that month",
         hovertemplate="%{y:,} listings",
     ))
@@ -631,7 +628,7 @@ def plot_review_activity_timeline(data: pd.DataFrame) -> go.Figure:
         x=rolling_average.index,
         y=rolling_average.values,
         mode="lines",
-        line=dict(color=ORANGE, width=2.5),
+        line=dict(color=ACCENT, width=2.5),
         name="Three-month average",
         hovertemplate="%{y:,.0f}",
     ))
@@ -668,7 +665,7 @@ def plot_host_listing_pareto(data: pd.DataFrame) -> go.Figure:
     groups = pd.cut(counts, (0, 1, 3, 10, 50, np.inf), labels=labels)
     group_counts = groups.value_counts().reindex(labels)
     shares = group_counts / group_counts.sum() * 100
-    colors = [CONTEXT, BLUE_RAMP[4], BLUE_RAMP[7], BLUE_RAMP[10], BLUE_RAMP[12]]
+    colors = [CONTEXT, SEQUENTIAL_RAMP[4], SEQUENTIAL_RAMP[7], SEQUENTIAL_RAMP[10], SEQUENTIAL_RAMP[12]]
 
     figure = go.Figure(
         go.Bar(
@@ -701,103 +698,6 @@ def plot_host_listing_pareto(data: pd.DataFrame) -> go.Figure:
                    "come from multi-listing hosts.")
 
 
-def plot_listing_profiles(data: pd.DataFrame) -> go.Figure:
-    """Compare scaled listing features with parallel coordinates per room type."""
-    candidate_columns = (
-        PRICE_COLUMN,
-        AVAILABILITY_COLUMN,
-        NUMBER_OF_REVIEWS_COLUMN,
-        MINIMUM_NIGHTS_COLUMN,
-        REVIEWS_PER_MONTH_COLUMN,
-        REVIEW_RATING_COLUMN,
-        HOST_LISTING_COUNT_COLUMN,
-    )
-    numeric_data = pd.DataFrame(index=data.index)
-    for column in candidate_columns:
-        if column in data.columns:
-            numeric_data[column] = pd.to_numeric(data[column], errors="coerce")
-
-    usable_columns = [
-        column for column in numeric_data if numeric_data[column].notna().sum() >= 2
-    ]
-    if len(usable_columns) < 3:
-        raise ValueError("At least three numeric listing features are needed")
-
-    chart_data = numeric_data[usable_columns].dropna()
-    if chart_data.empty:
-        raise ValueError("No complete listing rows are available for profile chart")
-
-    if ROOM_TYPE_COLUMN in data.columns:
-        chart_data[ROOM_TYPE_COLUMN] = data.loc[chart_data.index, ROOM_TYPE_COLUMN].fillna("missing")
-    else:
-        chart_data[ROOM_TYPE_COLUMN] = "all listings"
-
-    # Scale on all complete rows so every panel shares the same 0–1 axis.
-    scaled_data = pd.DataFrame(index=chart_data.index)
-    for column in usable_columns:
-        values = chart_data[column].to_numpy(dtype=float)
-        lower, upper = np.quantile(values, [0.01, 0.99])
-        if upper == lower:
-            scaled_data[column] = 0.5
-        else:
-            scaled_data[column] = (np.clip(values, lower, upper) - lower) / (upper - lower)
-
-    room_types = chart_data[ROOM_TYPE_COLUMN].astype(str)
-    ordered_room_types = room_types.value_counts().index.tolist()
-    columns = 2 if len(ordered_room_types) > 1 else 1
-    rows = int(np.ceil(len(ordered_room_types) / columns))
-    feature_labels = [column.capitalize() for column in usable_columns]
-
-    totals = room_types.value_counts()
-    figure = make_subplots(
-        rows=rows, cols=columns, shared_xaxes=True, shared_yaxes=True,
-        horizontal_spacing=0.03, vertical_spacing=0.12 if rows > 1 else 0.0,
-        subplot_titles=[f"<b>{_room_label(t)}</b>  ·  {totals[t]:,} listings"
-                        for t in ordered_room_types],
-    )
-    for index, room_type in enumerate(ordered_room_types):
-        row, column = divmod(index, columns)
-        in_group = room_types == room_type
-        group = scaled_data[in_group]
-        sample = group.sample(min(len(group), 150), random_state=0)
-        color = entity_color(ROOM_TYPE_COLORS, room_type)
-        # All sample listings in one trace, separated by gaps, keeps the page light.
-        xs = (feature_labels + [None]) * len(sample)
-        ys = np.column_stack([sample.to_numpy(), np.full(len(sample), np.nan)]).ravel()
-        figure.add_trace(go.Scatter(
-            x=xs, y=ys, mode="lines", line=dict(color=with_alpha(color, 0.15), width=0.8),
-            hoverinfo="skip", showlegend=False,
-        ), row=row + 1, col=column + 1)
-        figure.add_trace(go.Scatter(
-            x=feature_labels, y=group.median().to_numpy(), mode="lines+markers",
-            line=dict(color=INK, width=2.5),
-            marker=dict(size=9, color=color, line=dict(color=INK, width=1.5)),
-            customdata=chart_data.loc[in_group, usable_columns].median().to_numpy(),
-            hovertemplate="%{x}<br>Median %{customdata:,.1f}<extra></extra>",
-            showlegend=False,
-        ), row=row + 1, col=column + 1)
-        # The bottom panel in each column labels the features.
-        if index + columns >= len(ordered_room_types):
-            figure.update_xaxes(showticklabels=True, tickangle=-30,
-                                row=row + 1, col=column + 1)
-
-    for index in range(len(ordered_room_types), rows * columns):
-        row, column = divmod(index, columns)
-        figure.update_xaxes(visible=False, row=row + 1, col=column + 1)
-        figure.update_yaxes(visible=False, row=row + 1, col=column + 1)
-
-    figure.update_xaxes(showgrid=True, categoryorder="array", categoryarray=feature_labels)
-    figure.update_yaxes(range=[-0.03, 1.03], tickvals=[0, 0.5, 1],
-                        ticktext=["Low", "Mid", "High"])
-    for annotation, axis in zip(figure.layout.annotations, range(1, len(ordered_room_types) + 1)):
-        domain = figure.layout[f"xaxis{axis if axis > 1 else ''}"].domain
-        annotation.update(x=domain[0], xanchor="left", font=dict(size=13, color=INK))
-    return _finish(figure, "Listing Profiles by Room Type",
-                   "Thin colored lines are sample listings; the black line is the median. "
-                   "Each feature is scaled between its 1st and 99th percentile.",
-                   width=1300, height=400 * rows + 140)
-
-
 # --------------------------------------------------------------------------- #
 # Report
 # --------------------------------------------------------------------------- #
@@ -815,7 +715,6 @@ def create_charts(data: pd.DataFrame) -> list[tuple[str, go.Figure]]:
         ("Availability versus price", lambda: plot_availability_vs_price(data)),
         ("Review activity timeline", lambda: plot_review_activity_timeline(data)),
         ("Host listing concentration", lambda: plot_host_listing_pareto(data)),
-        ("Listing profiles", lambda: plot_listing_profiles(data)),
     )
     charts = []
     for name, create_plot in plot_functions:
@@ -835,27 +734,107 @@ _HTML_PAGE = """<!DOCTYPE html>
   header {{ max-width:1340px; margin:0 auto; padding:28px 24px 8px; }}
   h1 {{ margin:0 0 4px; font-size:26px; }}
   header p {{ margin:0; color:{ink_secondary}; font-size:14px; }}
-  nav {{ display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:14px; font-size:13px; }}
-  nav a {{ color:{blue}; text-decoration:none; }}
+  .tabs {{ display:flex; gap:4px; margin-top:18px; border-bottom:1px solid #d9dce1; }}
+  .tabs button {{ font:inherit; font-size:14px; font-weight:600; padding:9px 16px; border:0;
+    background:none; color:{ink_secondary}; cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-1px; }}
+  .tabs button:hover {{ color:{ink}; }}
+  .tabs button[aria-selected="true"] {{ color:{accent}; border-bottom-color:{accent}; }}
+  .panel[hidden] {{ display:none; }}
+  .panel > p.intro {{ max-width:1340px; margin:12px auto 0; padding:0 24px; color:{ink_secondary}; font-size:14px; }}
+  nav {{ max-width:1340px; margin:14px auto 0; padding:0 24px; display:flex; flex-wrap:wrap; gap:6px 14px; font-size:13px; }}
+  nav a {{ color:{accent}; text-decoration:none; }}
   nav a:hover {{ text-decoration:underline; }}
   section {{ max-width:1340px; margin:18px auto; padding:0 24px; }}
-  .chart {{ background:#fff; border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,.08); padding:8px; }}
+  .chart, .card {{ background:#fff; border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,.08); padding:8px; }}
+  .card {{ padding:18px 20px; }}
+  .card h2 {{ margin:0 0 4px; font-size:18px; }}
+  .card h3 {{ margin:0 0 8px; font-size:14px; }}
+  .card p.subtitle {{ margin:0 0 12px; color:{ink_secondary}; font-size:13px; }}
+  .side-by-side {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:20px; margin-top:12px; }}
+  .table-wrap {{ overflow-x:auto; }}
+  table.comparison {{ border-collapse:collapse; width:100%; font-size:13px; }}
+  table.comparison th, table.comparison td {{ text-align:left; padding:6px 10px; border:1px solid #e1e4e8; vertical-align:top; }}
+  table.comparison th {{ background:#ebebeb; position:sticky; top:0; }}
+  table.comparison tbody tr:nth-child(even) td {{ background:#f8f9fa; }}
+  table.comparison th.cleaned {{ background:{cleaned}; color:#fff; }}
+  table.comparison td.cleaned {{ background:{cleaned_fill} !important; }}
+  table.comparison th.change {{ background:{change}; color:#fff; }}
+  table.comparison td.change {{ background:{change_fill} !important; }}
+  table.comparison tr.highlight td:not(.cleaned) {{ background:#fff4d6 !important; }}
 </style>
 </head>
 <body>
 <header>
   <h1>Airbnb Listings: Charts</h1>
-  <p>Hover any chart for exact values; drag to zoom and double-click to reset.</p>
-  <nav>{nav}</nav>
+  <p>Interactive charts of the cleaned listings, and how the data changed during cleaning.</p>
+  <div class="tabs" role="tablist">{tab_buttons}</div>
 </header>
-{sections}
+<div class="panel" id="panel-charts" role="tabpanel">
+  <p class="intro">Hover any chart for exact values; drag to zoom and double-click to reset.</p>
+  <nav>{nav}</nav>
+  {sections}
+</div>
+{cleaning_panel}
+<script>
+  // Tabs: the URL hash (#charts or #cleaning) remembers the open tab.
+  const buttons = document.querySelectorAll(".tabs button");
+  function openTab(name) {{
+    if (!document.getElementById("panel-" + name)) name = "charts";
+    buttons.forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
+    document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== "panel-" + name);
+    window.dispatchEvent(new Event("resize"));  // Plotly resizes charts that were hidden
+  }}
+  buttons.forEach(b => b.addEventListener("click", () => {{
+    history.replaceState(null, "", "#" + b.dataset.tab);
+    openTab(b.dataset.tab);
+  }}));
+  // A link to a section (#chart-3, #cleaning-2) opens the tab that holds it.
+  function openFromHash() {{
+    const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+    const panel = target && target.closest(".panel");
+    openTab(panel ? panel.id.replace("panel-", "") : location.hash.slice(1));
+    // Scroll after the browser lays out the newly shown tab.
+    if (target && panel) requestAnimationFrame(() => target.scrollIntoView());
+  }}
+  window.addEventListener("hashchange", openFromHash);
+  openFromHash();
+  window.addEventListener("load", openFromHash);  // the browser's own scroll ran before the tab opened
+</script>
 </body>
 </html>
 """
 
 
-def write_html_report(charts: list[tuple[str, go.Figure]], output_path: str | Path) -> Path:
-    """Write every chart to one self-contained interactive HTML page."""
+def _cleaning_sections(original_data: pd.DataFrame | None, cleaned_data: pd.DataFrame,
+                       change_log: pd.DataFrame | None) -> list | None:
+    """The data-cleaning comparison tables, or None when the original data is unavailable.
+
+    Without ``original_data``, the raw CSV saved by the pipeline is cleaned again:
+    a cleaned CSV read back from disk loses its data types and empty values.
+    """
+    from .cleaning import clean_airbnb_data_with_log
+    from .comparison import _read_saved_csv, comparison_tables
+
+    if original_data is None:
+        if not RAW_DATA_PATH.exists():
+            return None
+        original_data = _read_saved_csv(RAW_DATA_PATH)
+        cleaned_data, change_log = clean_airbnb_data_with_log(original_data)
+    return comparison_tables(original_data, cleaned_data, change_log)
+
+
+def write_html_report(
+    charts: list[tuple[str, go.Figure]],
+    output_path: str | Path,
+    cleaning_sections: list | None = None,
+) -> Path:
+    """Write every chart to one self-contained interactive HTML page.
+
+    ``cleaning_sections`` (from comparison.comparison_tables) adds a
+    "Data cleaning" tab comparing the original and cleaned data.
+    """
+    from .comparison import CHANGE_COLOR, CHANGE_FILL, CLEANED_COLOR, CLEANED_FILL, comparison_html
+
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sections, nav = [], []
@@ -869,10 +848,24 @@ def write_html_report(charts: list[tuple[str, go.Figure]], output_path: str | Pa
             div_id=anchor,
         )
         sections.append(f'<section><div class="chart">{body}</div></section>')
+
+    tab_buttons = '<button role="tab" data-tab="charts">Charts</button>'
+    cleaning_panel = ""
+    if cleaning_sections:
+        cleaning_nav, cleaning_cards = comparison_html(cleaning_sections)
+        tab_buttons += '<button role="tab" data-tab="cleaning">Data cleaning comparison</button>'
+        cleaning_panel = (
+            '<div class="panel" id="panel-cleaning" role="tabpanel" hidden>'
+            '<p class="intro">The dataset as downloaded from Kaggle next to the cleaned dataset. '
+            'Teal columns show cleaned values; red columns show what changed.</p>'
+            f"<nav>{cleaning_nav}</nav>{cleaning_cards}</div>"
+        )
     output_path.write_text(
         _HTML_PAGE.format(
-            ink=INK, ink_secondary=INK_SECONDARY, blue=BLUE, font=FONT,
-            nav="".join(nav), sections="\n".join(sections),
+            ink=INK, ink_secondary=INK_SECONDARY, accent=TEXT_ACCENT, font=FONT,
+            cleaned=CLEANED_COLOR, cleaned_fill=CLEANED_FILL, change=CHANGE_COLOR, change_fill=CHANGE_FILL,
+            tab_buttons=tab_buttons, nav="".join(nav), sections="\n".join(sections),
+            cleaning_panel=cleaning_panel,
         ),
         encoding="utf-8",
     )
@@ -919,14 +912,20 @@ def create_visualization_report(
     data: pd.DataFrame,
     output_path: str | Path | None = None,
     html_path: str | Path | None = None,
+    original_data: pd.DataFrame | None = None,
+    change_log: pd.DataFrame | None = None,
 ) -> Path:
     """Create the chart report as a PDF and as an interactive HTML page.
 
     Returns the PDF's path; the HTML page goes to ``html_path``
-    (``reports/airbnb_listings_report.html`` by default).
+    (``reports/airbnb_listings_report.html`` by default). The HTML page also
+    gets a "Data cleaning comparison" tab built from ``original_data`` (the
+    downloaded data) and ``change_log``, or from the saved raw CSV when
+    ``original_data`` is not given.
     """
     charts = create_charts(data)
     print("Writing the interactive HTML chart report...", flush=True)
-    write_html_report(charts, html_path or REPORT_HTML_PATH)
+    write_html_report(charts, html_path or REPORT_HTML_PATH,
+                      _cleaning_sections(original_data, data, change_log))
     print("Exporting the charts to PDF...", flush=True)
     return write_pdf_report(charts, output_path or REPORT_PATH)

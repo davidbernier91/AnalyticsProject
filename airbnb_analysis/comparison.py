@@ -1,7 +1,9 @@
-"""Create a PDF that compares the original Airbnb data with the cleaned data."""
+"""Compare the original Airbnb data with the cleaned data, as a PDF and as HTML tables."""
 
-from pathlib import Path
+import html
 import textwrap
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -24,16 +26,17 @@ from .config import (
     ROOM_TYPE_COLUMN,
     SERVICE_FEE_COLUMN,
 )
+from .palette import BABU_DARK, TEXT_ACCENT
 
 PAGE_SIZE = (11, 8.5)
-ORIGINAL_COLOR = "#8c8c8c"
-CLEANED_COLOR = "#1f77b4"
-HEADER_COLOR = "#dde6f0"
-CLEANED_FILL = "#eaf2fb"
-CLEANED_FILL_ALT = "#dbe8f6"
-CHANGE_COLOR = "#d9822b"
-CHANGE_FILL = "#fdf0e2"
-CHANGE_FILL_ALT = "#f9e3cc"
+# Cleaned columns in Babu teal, changes in dark Rausch (both carry white header text).
+CLEANED_COLOR = BABU_DARK
+HEADER_COLOR = "#ebebeb"
+CLEANED_FILL = "#e6f5f3"
+CLEANED_FILL_ALT = "#d4eeea"
+CHANGE_COLOR = TEXT_ACCENT
+CHANGE_FILL = "#fff0f0"
+CHANGE_FILL_ALT = "#ffe0e0"
 
 STATISTIC_COLUMNS = (
     PRICE_COLUMN,
@@ -128,11 +131,27 @@ def _draw_table(
             cell.set_facecolor("#f7f7f7")
 
 
-def _overview_page(
+@dataclass
+class ComparisonTable:
+    """One table of the comparison, drawn into the PDF and the HTML report alike."""
+
+    title: str
+    subtitle: str
+    headers: list[str]
+    rows: list[list[str]]
+    cleaned_columns: tuple[int, ...] = ()
+    change_columns: tuple[int, ...] = ()
+    highlight_rows: tuple[int, ...] = ()  # 0-based row indexes to tint as changed
+    column_widths: list[float] | None = None
+    font_size: float = 9
+    wrap: dict[int, int] = field(default_factory=dict)  # PDF only: column -> characters per line
+
+
+def _overview_table(
     original: pd.DataFrame,
     cleaned: pd.DataFrame,
     deduplicated: pd.DataFrame,
-) -> Figure:
+) -> ComparisonTable:
     """Summarize row, column, duplicate, and missing-value totals."""
     original_columns = set(original.columns)
     cleaned_columns = set(cleaned.columns)
@@ -166,21 +185,13 @@ def _overview_page(
                 _format_change(original[column].nunique(), cleaned[column].nunique()),
             ])
 
-    figure, axis = _new_page(
+    return ComparisonTable(
         "Original vs. Cleaned Data",
         "Comparison of the dataset as downloaded with the dataset after cleaning.",
+        ["Measure", "Original", "Cleaned", "Change"], rows,
+        cleaned_columns=(2,), change_columns=(3,),
+        column_widths=[0.34, 0.2, 0.26, 0.2], font_size=11,
     )
-    _draw_table(
-        axis,
-        rows,
-        ["Measure", "Original", "Cleaned", "Change"],
-        column_widths=[0.34, 0.2, 0.26, 0.2],
-        font_size=11,
-        row_height=0.065,
-        cleaned_columns=(2,),
-        change_columns=(3,),
-    )
-    return figure
 
 
 def _describe_name_change(original_name: str, cleaned_name: str) -> str:
@@ -204,11 +215,11 @@ def _describe_name_change(original_name: str, cleaned_name: str) -> str:
     return ", ".join(changes) or "normalized"
 
 
-def _column_names_page(
+def _column_names_table(
     original_raw: pd.DataFrame,
     original: pd.DataFrame,
     cleaned: pd.DataFrame,
-) -> Figure:
+) -> ComparisonTable:
     """List each original column name next to its cleaned name."""
     rows = []
     for raw_name, normalized_name in zip(original_raw.columns, original.columns):
@@ -225,33 +236,22 @@ def _column_names_page(
     renamed = sum(
         row[2] != "unchanged" and not row[2].startswith("column") for row in rows
     )
-    figure, axis = _new_page(
+    return ComparisonTable(
         "Original vs. Cleaned Column Names",
         f"{renamed} of {len(original_raw.columns)} original column names were "
         "changed; highlighted rows differ from the original.",
-    )
-    _draw_table(
-        axis,
-        rows,
-        ["Original column name", "Cleaned column name", "What changed"],
-        column_widths=[0.32, 0.32, 0.36],
-        font_size=8.5,
-        row_height=0.95 / (len(rows) + 1),
+        ["Original column name", "Cleaned column name", "What changed"], rows,
         cleaned_columns=(1,),
+        highlight_rows=tuple(i for i, row in enumerate(rows) if row[2] != "unchanged"),
+        column_widths=[0.32, 0.32, 0.36], font_size=8.5,
     )
-    table = axis.tables[0]
-    for row_index, row in enumerate(rows, start=1):
-        if row[2] != "unchanged":
-            for column_index in (0, 2):
-                table[row_index, column_index].set_facecolor("#fff4d6")
-    return figure
 
 
-def _column_page(
+def _column_table(
     original_raw: pd.DataFrame,
     original: pd.DataFrame,
     cleaned: pd.DataFrame,
-) -> Figure:
+) -> ComparisonTable:
     """Compare each column's name, type, missing values, and distinct values."""
     raw_names = dict(zip(original.columns, original_raw.columns))
     all_columns = list(original.columns) + [
@@ -273,24 +273,17 @@ def _column_page(
             f"{cleaned[column].nunique():,}" if in_cleaned else "–",
         ])
 
-    figure, axis = _new_page(
+    return ComparisonTable(
         "Column-by-Column Comparison",
         "Names, data types, missing values, and distinct values before and after cleaning.",
-    )
-    _draw_table(
-        axis,
-        rows,
         ["Original name", "Cleaned name", "Original type", "Cleaned type",
-         "Missing (orig.)", "Missing (clean)", "Distinct (orig.)", "Distinct (clean)"],
-        column_widths=[0.19, 0.19, 0.1, 0.1, 0.105, 0.105, 0.105, 0.105],
-        font_size=7.5,
-        row_height=0.95 / (len(rows) + 1),
+         "Missing (orig.)", "Missing (clean)", "Distinct (orig.)", "Distinct (clean)"], rows,
         cleaned_columns=(1, 3, 5, 7),
+        column_widths=[0.19, 0.19, 0.1, 0.1, 0.105, 0.105, 0.105, 0.105], font_size=7.5,
     )
-    return figure
 
 
-def _statistics_page(original: pd.DataFrame, cleaned: pd.DataFrame) -> Figure:
+def _statistics_table(original: pd.DataFrame, cleaned: pd.DataFrame) -> ComparisonTable:
     """Compare summary statistics for the main numeric columns."""
     rows = []
     for column in STATISTIC_COLUMNS:
@@ -298,15 +291,9 @@ def _statistics_page(original: pd.DataFrame, cleaned: pd.DataFrame) -> Figure:
             continue
         before = _to_numbers(original, column)
         after = _to_numbers(cleaned, column)
-        for label, function in (
-            ("count", "count"),
-            ("mean", "mean"),
-            ("median", "median"),
-            ("min", "min"),
-            ("max", "max"),
-        ):
-            original_value = getattr(before, function)()
-            cleaned_value = getattr(after, function)()
+        for label in ("count", "mean", "median", "min", "max"):
+            original_value = getattr(before, label)()
+            cleaned_value = getattr(after, label)()
             rows.append([
                 column if label == "count" else "",
                 label,
@@ -315,83 +302,119 @@ def _statistics_page(original: pd.DataFrame, cleaned: pd.DataFrame) -> Figure:
                 _format_change(original_value, cleaned_value),
             ])
 
-    figure, axis = _new_page(
+    return ComparisonTable(
         "Numeric Summary Statistics",
         "Original price and service fee text (e.g. \"$966 \") is converted to numbers "
         "so both datasets can be compared.",
+        ["Column", "Statistic", "Original", "Cleaned", "Change"], rows,
+        cleaned_columns=(3,), change_columns=(4,),
+        column_widths=[0.26, 0.14, 0.2, 0.2, 0.2], font_size=7.5,
     )
-    _draw_table(
-        axis,
-        rows,
-        ["Column", "Statistic", "Original", "Cleaned", "Change"],
-        column_widths=[0.26, 0.14, 0.2, 0.2, 0.2],
-        font_size=7.5,
-        row_height=0.95 / (len(rows) + 1),
-        cleaned_columns=(3,),
-        change_columns=(4,),
-    )
-    return figure
 
 
-def _category_page(original: pd.DataFrame, cleaned: pd.DataFrame) -> Figure | None:
-    """Show how category labels were normalized, side by side."""
-    columns = [column for column in (BOROUGH_COLUMN, ROOM_TYPE_COLUMN)
-               if column in original.columns and column in cleaned.columns]
-    if not columns:
-        return None
-
-    figure, axes = plt.subplots(1, len(columns), figsize=PAGE_SIZE, squeeze=False)
-    figure.suptitle("Category Labels Before and After Cleaning",
-                    fontsize=16, fontweight="bold")
-    for axis, column in zip(axes[0], columns):
-        axis.axis("off")
+def _category_tables(original: pd.DataFrame, cleaned: pd.DataFrame) -> list[ComparisonTable]:
+    """How category labels were normalized: one table per category column."""
+    tables = []
+    for column in (BOROUGH_COLUMN, ROOM_TYPE_COLUMN):
+        if column not in original.columns or column not in cleaned.columns:
+            continue
         before = original[column].fillna("(missing)").value_counts()
         after = cleaned[column].fillna("(missing)").value_counts()
-        row_count = max(len(before), len(after))
         rows = []
-        for index in range(row_count):
+        for index in range(max(len(before), len(after))):
             rows.append([
                 str(before.index[index]) if index < len(before) else "",
                 f"{before.iloc[index]:,}" if index < len(before) else "",
                 str(after.index[index]) if index < len(after) else "",
                 f"{after.iloc[index]:,}" if index < len(after) else "",
             ])
-        axis.set_title(f"'{column}'", fontsize=12, loc="left")
-        _draw_table(
-            axis,
-            rows,
-            ["Original value", "Count", "Cleaned value", "Count"],
-            column_widths=[0.35, 0.15, 0.35, 0.15],
-            font_size=9,
-            row_height=min(0.06, 0.9 / (row_count + 1)),
-            cleaned_columns=(2, 3),
-        )
-    figure.tight_layout()
-    return figure
+        tables.append(ComparisonTable(
+            f"'{column}'", "",
+            ["Original value", "Count", "Cleaned value", "Count"], rows,
+            cleaned_columns=(2, 3), column_widths=[0.35, 0.15, 0.35, 0.15],
+        ))
+    return tables
 
 
-def _change_log_page(change_log: pd.DataFrame) -> Figure:
-    """List every cleaning step with the rows it deleted and values it updated."""
+def _change_log_table(change_log: pd.DataFrame) -> ComparisonTable:
+    """Every cleaning step with the rows it deleted and values it updated."""
     rows = [
-        [textwrap.fill(r["step"], 42), f"{r['rows deleted']:,}" if r["rows deleted"] else "",
-         f"{r['values updated']:,}" if r["values updated"] else "", textwrap.fill(r["detail"], 78)]
+        [r["step"], f"{r['rows deleted']:,}" if r["rows deleted"] else "",
+         f"{r['values updated']:,}" if r["values updated"] else "", r["detail"]]
         for _, r in change_log.iterrows()
     ]
     total_deleted = int(change_log["rows deleted"].sum())
-    figure, axis = _new_page(
+    return ComparisonTable(
         "Records Deleted and Updated",
         f"Every cleaning step, in order. {total_deleted:,} rows deleted in total; "
         "updated values are cells changed, filled, or set to missing.",
+        ["Cleaning step", "Rows deleted", "Values updated", "Detail"], rows,
+        change_columns=(1, 2), column_widths=[0.3, 0.09, 0.1, 0.51], font_size=7,
+        wrap={0: 42, 3: 78},
     )
-    _draw_table(
-        axis,
-        rows,
-        ["Cleaning step", "Rows deleted", "Values updated", "Detail"],
-        column_widths=[0.3, 0.09, 0.1, 0.51],
-        font_size=7,
-        row_height=0.95 / (len(rows) + 1),
-        change_columns=(1, 2),
-    )
+
+
+def comparison_tables(
+    original_data: pd.DataFrame,
+    cleaned_data: pd.DataFrame,
+    change_log: pd.DataFrame | None = None,
+) -> list[tuple[str, list[ComparisonTable]]]:
+    """Every section of the comparison, in report order, as (section name, tables).
+
+    Most sections hold one table; the category section holds one per category column.
+    """
+    original = clean_column_names(original_data)
+    deduplicated = original_data.drop_duplicates()
+    sections = [("Overview", [_overview_table(original, cleaned_data, deduplicated)])]
+    if change_log is not None:
+        sections.append(("Records deleted and updated", [_change_log_table(change_log)]))
+    sections += [
+        ("Column names", [_column_names_table(original_data, original, cleaned_data)]),
+        ("Column comparison", [_column_table(original_data, original, cleaned_data)]),
+        ("Numeric statistics", [_statistics_table(original, cleaned_data)]),
+    ]
+    categories = _category_tables(original, cleaned_data)
+    if categories:
+        sections.append(("Category labels", categories))
+    return sections
+
+
+# --------------------------------------------------------------------------- #
+# PDF
+# --------------------------------------------------------------------------- #
+def _draw_comparison_table(axis: plt.Axes, table: ComparisonTable, row_height: float) -> None:
+    rows = [
+        [textwrap.fill(cell, table.wrap[i]) if i in table.wrap else cell for i, cell in enumerate(row)]
+        for row in table.rows
+    ]
+    _draw_table(axis, rows, table.headers, column_widths=table.column_widths,
+                font_size=table.font_size, row_height=row_height,
+                cleaned_columns=table.cleaned_columns, change_columns=table.change_columns)
+    drawn = axis.tables[0]
+    for row_index in table.highlight_rows:
+        for column_index in range(len(table.headers)):
+            if column_index not in table.cleaned_columns:
+                drawn[row_index + 1, column_index].set_facecolor("#fff4d6")
+
+
+def _table_page(table: ComparisonTable) -> Figure:
+    """One full-page table under a title."""
+    figure, axis = _new_page(table.title, table.subtitle)
+    # Short tables keep a comfortable row height; long ones fill the page.
+    row_height = 0.065 if len(table.rows) <= 12 else 0.95 / (len(table.rows) + 1)
+    _draw_comparison_table(axis, table, row_height)
+    return figure
+
+
+def _category_page(tables: list[ComparisonTable]) -> Figure:
+    """Category tables side by side on one page."""
+    figure, axes = plt.subplots(1, len(tables), figsize=PAGE_SIZE, squeeze=False)
+    figure.suptitle("Category Labels Before and After Cleaning", fontsize=16, fontweight="bold")
+    for axis, table in zip(axes[0], tables):
+        axis.axis("off")
+        axis.set_title(table.title, fontsize=12, loc="left")
+        _draw_comparison_table(axis, table, min(0.06, 0.9 / (len(table.rows) + 1)))
+    figure.tight_layout()
     return figure
 
 
@@ -406,39 +429,60 @@ def create_comparison_report(
     ``change_log`` (from clean_airbnb_data_with_log) adds a page listing the
     rows deleted and values updated by each cleaning step.
     """
-    if output_path is None:
-        output_path = COMPARISON_REPORT_PATH
-
-    output_path = Path(output_path)
+    output_path = Path(output_path or COMPARISON_REPORT_PATH)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    original = clean_column_names(original_data)
-    deduplicated = original_data.drop_duplicates()
-
-    pages = (
-        ("Overview", lambda: _overview_page(original, cleaned_data, deduplicated)),
-        ("Records deleted and updated",
-         lambda: _change_log_page(change_log) if change_log is not None else None),
-        ("Column names",
-         lambda: _column_names_page(original_data, original, cleaned_data)),
-        ("Column comparison",
-         lambda: _column_page(original_data, original, cleaned_data)),
-        ("Numeric statistics", lambda: _statistics_page(original, cleaned_data)),
-        ("Category labels", lambda: _category_page(original, cleaned_data)),
-    )
-
     with PdfPages(output_path) as pdf:
-        for title, create_page in pages:
-            print(f"Creating comparison page: {title}", flush=True)
-            figure = create_page()
-            if figure is None:
-                continue
+        for name, tables in comparison_tables(original_data, cleaned_data, change_log):
+            print(f"Creating comparison page: {name}", flush=True)
+            figure = _category_page(tables) if name == "Category labels" else _table_page(tables[0])
             try:
                 pdf.savefig(figure)
             finally:
                 plt.close(figure)
 
     return output_path
+
+
+# --------------------------------------------------------------------------- #
+# HTML
+# --------------------------------------------------------------------------- #
+def _html_table(table: ComparisonTable) -> str:
+    def cell_class(index: int) -> str:
+        if index in table.cleaned_columns:
+            return ' class="cleaned"'
+        if index in table.change_columns:
+            return ' class="change"'
+        return ""
+
+    header = "".join(f"<th{cell_class(i)}>{html.escape(h)}</th>" for i, h in enumerate(table.headers))
+    body = []
+    for row_index, row in enumerate(table.rows):
+        row_class = ' class="highlight"' if row_index in table.highlight_rows else ""
+        cells = "".join(f"<td{cell_class(i)}>{html.escape(c)}</td>" for i, c in enumerate(row))
+        body.append(f"<tr{row_class}>{cells}</tr>")
+    return (f'<div class="table-wrap"><table class="comparison"><thead><tr>{header}</tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table></div>')
+
+
+def comparison_html(sections: list[tuple[str, list[ComparisonTable]]], anchor_prefix: str = "cleaning") -> tuple[str, str]:
+    """HTML for the comparison: (navigation links, card sections)."""
+    nav, cards = [], []
+    for index, (name, tables) in enumerate(sections, start=1):
+        anchor = f"{anchor_prefix}-{index}"
+        nav.append(f'<a href="#{anchor}">{html.escape(name)}</a>')
+        if len(tables) == 1:
+            table = tables[0]
+            heading = f"<h2>{html.escape(table.title)}</h2>"
+            if table.subtitle:
+                heading += f'<p class="subtitle">{html.escape(table.subtitle)}</p>'
+            content = heading + _html_table(table)
+        else:
+            content = "<h2>Category Labels Before and After Cleaning</h2>" + '<div class="side-by-side">' + "".join(
+                f"<div><h3>{html.escape(t.title)}</h3>{_html_table(t)}</div>" for t in tables
+            ) + "</div>"
+        cards.append(f'<section id="{anchor}"><div class="card">{content}</div></section>')
+    return "".join(nav), "\n".join(cards)
 
 
 def _read_saved_csv(path: Path) -> pd.DataFrame:
