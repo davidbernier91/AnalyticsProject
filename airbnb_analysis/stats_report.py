@@ -108,6 +108,8 @@ def overview_page(data: pd.DataFrame, regressions: dict[str, stats.RegressionRes
         "of listings or require stays of months.",
         f"Listings with more total reviews also get more reviews each month. Reviews, minimum stay and "
         f"availability together explain about {reviews.r_squared:.0%} of how busy a listing is.",
+        "Hosts with several listings keep them open far more of the year and get more reviews, but are rated "
+        "about the same. Nothing in the data predicts a high star rating; ratings look simulated, like prices.",
     ]
     axis.text(0, 0.68, "Key findings", transform=axis.transAxes, fontsize=11.5, fontweight="bold", va="top")
     y = 0.6
@@ -338,11 +340,146 @@ def price_regression_page(data: pd.DataFrame, result: stats.RegressionResult) ->
                    "Nothing in the data does. Prices look the same whatever the location or room type.")
 
 
+# --------------------------------------------------------------------------- #
+# Research questions 4 and 5, and limitations
+# --------------------------------------------------------------------------- #
+HOST_TEST_NAMES = {
+    REVIEW_RATING_COLUMN: "Star rating (1–5)",
+    NUMBER_OF_REVIEWS_COLUMN: "Total reviews",
+    REVIEWS_PER_MONTH_COLUMN: "Reviews per month",
+    AVAILABILITY_COLUMN: "Days available per year",
+    PRICE_COLUMN: "Nightly price",
+}
+
+
+@_styled
+def host_type_page(data: pd.DataFrame) -> Figure:
+    tests = stats.host_type_difference_tests(data)
+    comparison = stats.host_type_comparison(data)
+    rows = []
+    for column, r in tests.iterrows():
+        real = abs(r["t value"]) > 2
+        rows.append([
+            HOST_TEST_NAMES[column], _value(column, r["single-listing mean"]) if column != REVIEW_RATING_COLUMN
+            else f"{r['single-listing mean']:.2f}",
+            _value(column, r["multi-listing mean"]) if column != REVIEW_RATING_COLUMN else f"{r['multi-listing mean']:.2f}",
+            f"{r['difference %']:+.0%}" if abs(r["difference %"]) >= 0.005 else "0%",
+            f"{r['t value']:.1f}", "yes" if real else "no (chance)",
+        ])
+    figure, axis = plt.subplots(figsize=PAGE_SIZE)
+    axis.axis("off")
+    _draw_table(axis, rows, ["What we measured", "1 listing (avg)", "2+ listings (avg)", "Difference",
+                             "Test score (t)", "Real difference?"],
+                column_widths=[0.25, 0.15, 0.15, 0.13, 0.14, 0.18], font_size=10.5, row_height=0.085)
+    single, multi = comparison.loc[stats.SINGLE_HOST], comparison.loc[stats.MULTI_HOST]
+    _note(axis, 0, 0.42, (
+        f"We split listings by whether their host has one listing ({single['listings']:,.0f} listings) or two "
+        f"or more ({multi['listings']:,.0f}, {multi['share of listings']:.0%}). The test score says whether a "
+        "difference is bigger than chance would produce; above 2 means it is real.\n\n"
+        f"Multi-listing hosts keep their listings open far more of the year (median {multi['median_availability']:.0f} "
+        f"days against {single['median_availability']:.0f}) and collect more reviews, both in total and per month. "
+        "That fits professional hosts who rent all year rather than people renting a spare room now and then.\n\n"
+        f"Their ratings are higher by only {multi['average_rating'] - single['average_rating']:.2f} stars: real, "
+        "but too small for a guest to notice. Prices are the same."
+    ), width=140, size=10, heading="What this means")
+    return _finish(figure, "Research Question 4: Do Multi-Listing Hosts Perform Differently?",
+                   "Average values for listings of single-listing and multi-listing hosts.")
+
+
+RATING_DETAIL_NAMES = {
+    ROOM_TYPE_COLUMN: "Room type",
+    BOROUGH_COLUMN: "Borough",
+    stats.INSTANT_BOOKABLE_COLUMN: "Instant booking",
+    stats.HOST_VERIFIED_COLUMN: "Host identity",
+    stats.CANCELLATION_COLUMN: "Cancellation policy",
+}
+
+
+@_styled
+def rating_drivers_page(data: pd.DataFrame, result: stats.RegressionResult) -> Figure:
+    groups = stats.rating_by_category(data)
+    correlations = stats.rating_correlations(data)
+    overall = pd.to_numeric(data[REVIEW_RATING_COLUMN], errors="coerce").mean()
+    figure, (axis, text_axis) = plt.subplots(1, 2, figsize=PAGE_SIZE, gridspec_kw={"width_ratios": [1.45, 1]})
+    labels, values, colors, y = [], [], [], 0
+    positions = []
+    for detail, table in groups.groupby(level="detail", sort=False):
+        for (_, value), row in table.iterrows():
+            labels.append(f"{RATING_DETAIL_NAMES.get(detail, detail)}: {str(value).replace('True', 'yes').replace('False', 'no')}")
+            values.append(row["average_rating"])
+            colors.append(ACCENT if row["rated_listings"] < 1000 else PRIMARY)
+            positions.append(y)
+            y += 1
+        y += 0.6
+    axis.hlines(positions, 1, values, color=CONTEXT, linewidth=1)
+    axis.scatter(values, positions, color=colors, s=36, zorder=3)
+    axis.axvline(overall, color=INK_SECONDARY, linestyle="--", linewidth=1)
+    axis.text(overall, -1.2, f" all listings {overall:.2f}", fontsize=8.5, color=INK_SECONDARY)
+    axis.set_yticks(positions)
+    axis.set_yticklabels(labels, fontsize=8.5)
+    axis.invert_yaxis()
+    axis.set_xlim(1, 5)
+    axis.set_xlabel("Average star rating (1–5)")
+    axis.grid(axis="y", visible=False)
+    text_axis.axis("off")
+    strongest = correlations.abs().max()
+    _note(text_axis, 0, 1.0, (
+        "Each dot is the average star rating of one group of listings. Teal dots are small groups "
+        "(under 1,000 rated listings), so their averages are less reliable.\n\n"
+        f"Every group sits within a few tenths of a star of the overall average of {overall:.2f}. "
+        f"Price, reviews, minimum stay, availability, host size and building age are no better: none is linked "
+        f"to rating by more than {strongest:.2f} on a scale where 1 is a perfect link.\n\n"
+        f"Putting every detail into one prediction explains only {result.r_squared:.1%} of the difference in "
+        "ratings. Ratings are spread almost evenly from 1 to 5 stars, much like prices, so they also look "
+        "simulated. Nothing in the data predicts a high rating."
+    ), width=44, size=10, heading="What this means")
+    return _finish(figure, "Research Question 5: What Goes With Higher Ratings?",
+                   "Average star rating for each group of listings; the dashed line is the average of all listings.")
+
+
+@_styled
+def limitations_page(data: pd.DataFrame, regressions: dict[str, stats.RegressionResult],
+                     rating_result: stats.RegressionResult) -> Figure:
+    figure, axis = plt.subplots(figsize=PAGE_SIZE)
+    axis.axis("off")
+    price = regressions["price ~ listing features"]
+    limitations = [
+        ("Prices look randomly generated.",
+         f"Prices are spread evenly from \\$50 to \\$1,200, every borough averages within a few dollars of the "
+         f"others, and listing details explain {max(price.r_squared, 0.0001):.2%} of price. In real markets "
+         "location and room type drive price. Our answers about price (research questions 1–3) describe this "
+         "dataset, not the real NYC market."),
+        ("Star ratings look randomly generated too.",
+         f"Ratings are spread almost evenly over 1–5 stars and every detail together explains "
+         f"{rating_result.r_squared:.1%} of them, so the rating answers (questions 3–5) carry the same caution."),
+        ("Hosts cannot be linked by id.",
+         "'host id' is unique to almost every listing, so a host's listings cannot be grouped. We used the "
+         "host listing count column to tell single-listing from multi-listing hosts."),
+        ("Snapshot, not history.",
+         "Each listing appears once, with its last review date. The data cannot show how prices, availability "
+         "or ratings changed over time."),
+        ("Dataset source.",
+         "The pipeline downloads the Kaggle dataset cited in the project overview, ahmed1metawea/airbnb-open-"
+         "data-new-york-city-listings-20192022. We checked it against the original upload "
+         "(arianazmoudeh/airbnbopendata): both hold the same 102,599 listings with identical values."),
+    ]
+    y = 1.0
+    for heading, text in limitations:
+        axis.text(0, y, heading, transform=axis.transAxes, fontsize=11.5, fontweight="bold", color=INK, va="top")
+        lines = textwrap.fill(text, 135)
+        axis.text(0, y - 0.055, lines, transform=axis.transAxes, fontsize=10.5, color=INK_SECONDARY,
+                  va="top", linespacing=1.4)
+        y -= 0.055 + 0.042 * (lines.count("\n") + 1) + 0.05
+    return _finish(figure, "Limitations",
+                   "What the data can and cannot tell us. Read the findings with these in mind.")
+
+
 def create_statistics_report(data: pd.DataFrame, output_path: str | Path | None = None) -> Path:
     """Write the statistical analysis PDF and return its path."""
     output_path = Path(output_path or STATISTICS_REPORT_PATH)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     regressions = stats.project_regressions(data)
+    rating_result = stats.rating_regression(data)
     pages = (
         ("Overview", lambda: overview_page(data, regressions)),
         ("The typical listing", lambda: summary_page(data)),
@@ -352,6 +489,9 @@ def create_statistics_report(data: pd.DataFrame, output_path: str | Path | None 
         ("Prediction: service fee", lambda: fee_regression_page(data, regressions["service fee ~ price"])),
         ("Prediction: busy listings", lambda: reviews_regression_page(data, regressions["reviews per month ~ activity"])),
         ("Prediction: price", lambda: price_regression_page(data, regressions["price ~ listing features"])),
+        ("Research question 4: host types", lambda: host_type_page(data)),
+        ("Research question 5: ratings", lambda: rating_drivers_page(data, rating_result)),
+        ("Limitations", lambda: limitations_page(data, regressions, rating_result)),
     )
     with PdfPages(output_path) as pdf:
         for title, make_page in pages:

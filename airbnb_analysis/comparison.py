@@ -212,6 +212,8 @@ def _describe_name_change(original_name: str, cleaned_name: str) -> str:
     )
     if other_symbols:
         changes.append(f"symbols {' '.join(other_symbols)} → spaces")
+    if "neighbourhood" in original_name.lower():
+        changes.append("US spelling (neighbourhood → neighborhood)")
     return ", ".join(changes) or "normalized"
 
 

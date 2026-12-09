@@ -23,7 +23,6 @@ from sqlalchemy import (
     Index,
     Text,
     create_engine,
-    insert,
     select,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
@@ -73,8 +72,8 @@ class Listing(Base):
     host_id: Mapped[int] = mapped_column("host id")
     host_identity_verified: Mapped[str | None] = mapped_column("host identity verified")
     host_name: Mapped[str | None] = mapped_column("host name")
-    neighbourhood_group: Mapped[str | None] = mapped_column("neighbourhood group")
-    neighbourhood: Mapped[str | None]
+    neighborhood_group: Mapped[str | None] = mapped_column("neighborhood group")
+    neighborhood: Mapped[str | None]
     lat: Mapped[float | None]
     long: Mapped[float | None]
     instant_bookable: Mapped[bool | None] = mapped_column("instant bookable")
@@ -99,7 +98,7 @@ class Listing(Base):
         CheckConstraint("\"instant bookable\" IN ('True', 'False')"),
         CheckConstraint("\"has house rules\" IN ('True', 'False')"),
         Index("idx_listings_host_id", "host id"),
-        Index("idx_listings_neighbourhood_group", "neighbourhood group"),
+        Index("idx_listings_neighborhood_group", "neighborhood group"),
         Index("idx_listings_room_type", "room type"),
     )
 
@@ -253,14 +252,32 @@ def create_database(
 
     engine = get_engine(database_path)
     try:
+        # The model creates the table with its types, checks and indexes;
+        # pandas' to_sql then appends the checked rows through SQLAlchemy.
         Base.metadata.create_all(engine)
-        with Session(engine) as session, session.begin():  # one transaction
-            rows = list(listings)
-            if rows:
-                session.execute(insert(Listing), rows)
+        frame = _to_sql_frame(list(listings))
+        with engine.begin() as connection:  # one transaction
+            frame.to_sql(TABLE_NAME, connection, if_exists="append", index=False, chunksize=10_000)
     finally:
         engine.dispose()
     return database_path
+
+
+def _to_sql_frame(rows: list[dict[str, object]]) -> pd.DataFrame:
+    """Turn checked rows (keyed by attribute) into a DataFrame keyed by column name.
+
+    Values are stored as the model stores them: booleans as 'True'/'False'
+    text and dates as ISO text. ``dtype=object`` keeps whole numbers as ints
+    even when a column has missing values.
+    """
+    frame = pd.DataFrame(rows, columns=[key for key, _, _, _ in _COLUMNS], dtype=object)
+    for key, _, python_type, _ in _COLUMNS:
+        if python_type is bool:
+            frame[key] = frame[key].map(lambda v: None if v is None else str(bool(v)))
+        elif python_type is date:
+            frame[key] = frame[key].map(lambda v: None if v is None else v.isoformat())
+    frame.columns = [column for _, column, _, _ in _COLUMNS]
+    return frame
 
 
 def export_sql_dump(

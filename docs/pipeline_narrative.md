@@ -2,7 +2,7 @@
 
 This document walks through a single run of `python main.py`, from downloading the data to the local web page that serves the results. Each stage says what code runs, what goes in, what comes out, and how the data changes along the way.
 
-Figures come from the most recent run (Kaggle dataset `arianazmoudeh/airbnbopendata`, file `Airbnb_Open_Data.csv`).
+Figures come from the most recent run (Kaggle dataset `ahmed1metawea/airbnb-open-data-new-york-city-listings-20192022`, file `Airbnb_Open_Data.csv`; its values are identical to the original upload, `arianazmoudeh/airbnbopendata`).
 
 > The diagrams use [Mermaid](https://mermaid.js.org/). They render on GitHub, and in VS Code with the *Markdown Preview Mermaid Support* extension.
 >
@@ -68,7 +68,7 @@ Before anything new is written, `main.py` deletes the files left by the previous
 
 ### What the raw data looks like
 
-**102,599 rows × 26 columns.** Column names are inconsistent (`NAME`, `host_identity_verified`, `Construction year`), prices are text, and some boroughs are misspelled.
+**102,599 rows × 26 columns.** Column names are inconsistent (`NAME`, `host_identity_verified`, `Construction year`) and use British spelling (`neighbourhood`), prices are text, and some boroughs are misspelled.
 
 | id | NAME | neighbourhood group | room type | price | service fee | last review | house_rules |
 |---|---|---|---|---|---|---|---|
@@ -89,9 +89,10 @@ flowchart TD
     A["Raw DataFrame<br/>102,599 rows × 26 cols"] --> S1["Standardize column names"]
     S1 --> S2["Remove exact duplicates<br/><b>−541 rows</b>"]
     S2 --> S3["Clean text values<br/>emoji, symbols, spacing"]
-    S3 --> S4["Fix borough spelling<br/>fill boroughs from neighbourhood"]
+    S3 --> S4["Fix borough spelling<br/>fill boroughs from neighborhood"]
     S4 --> S5["Convert price and service fee<br/>text → numbers"]
-    S5 --> S6["Null impossible ranges<br/>minimum nights, availability"]
+    S5 --> S5b["Check price and service fee<br/>for outliers (IQR): none"]
+    S5b --> S6["Null impossible ranges<br/>minimum nights, availability"]
     S6 --> S7["Null future review dates"]
     S7 --> S8["Fill reviews per month<br/>where reviews = 0"]
     S8 --> S9["Add 'has house rules' flag"]
@@ -107,13 +108,15 @@ flowchart TD
 
 | # | Step | Rows deleted | Values updated | What happens |
 |---|---|---:|---:|---|
-| 1 | Standardize column names | 0 | 6 | Lowercase, and punctuation or underscores become spaces: `NAME` → `name`, `host_identity_verified` → `host identity verified`. Fails if two names collide. |
+| 1 | Standardize column names | 0 | 8 | Lowercase, and punctuation or underscores become spaces: `NAME` → `name`, `host_identity_verified` → `host identity verified`. British spelling becomes US spelling: `neighbourhood group` → `neighborhood group`. Fails if two names collide. |
 | 2 | Remove exact duplicate rows | **541** | 0 | Rows identical in every column are dropped. **This is the only step that removes rows.** |
 | 3 | Clean text values | 0 | 34,587 | Every string is NFKC-normalized and lowercased. Emoji, decorative symbols (`*~^|`), repeated punctuation (`!!!`) and extra spaces are stripped. Curly quotes and dashes become plain ASCII. Accented and non-Latin letters are kept. Text left empty becomes missing. |
 | 4 | Correct borough misspellings | 0 | 2 | Fuzzy match against the five NYC boroughs (cutoff 0.85): `brookln` → `brooklyn`, `manhatan` → `manhattan`. |
-| 5 | Fill missing boroughs | 0 | 29 | A neighbourhood belongs to exactly one borough, so a blank borough is filled from the most common borough for that neighbourhood. |
+| 5 | Fill missing boroughs | 0 | 29 | A neighborhood belongs to exactly one borough, so a blank borough is filled from the most common borough for that neighborhood. |
 | 6 | Convert `price` to numbers | 0 | 101,811 | `"$1,060 "` → `1060.0`. `$` and `,` are removed, then the value is parsed as a number. |
 | 7 | Convert `service fee` to numbers | 0 | 101,785 | Same conversion as `price`. |
+| 7a | Check `price` for outliers | 0 | 0 | IQR rule (1.5 × IQR beyond the quartiles): fences −\$520 to \$1,772; prices run \$50 to \$1,200, so **no outliers** and no zero or negative prices. Outliers would be reported, not deleted. |
+| 7b | Check `service fee` for outliers | 0 | 0 | Same check: fences −\$104 to \$356; fees run \$10 to \$240, so **no outliers**. |
 | 8 | Impossible `minimum nights` | 0 | 48 | Values outside 1 to 365 (such as negative stays) become missing. |
 | 9 | Impossible `availability 365` | 0 | 3,185 | Values outside 0 to 365 become missing. |
 | 10 | Future review dates | 0 | 5 | Text is parsed to dates. Anything after 2022-12-31, when data collection ended, becomes missing. |
@@ -157,8 +160,9 @@ Columns: 26 − 3 dropped + 1 added = **24**. Rows: 102,599 − 541 duplicates =
 | Field | Raw value | Cleaned value | Why |
 |---|---|---|---|
 | column name | `host_identity_verified` | `host identity verified` | consistent naming |
+| column name | `neighbourhood` | `neighborhood` | US spelling |
 | `name` | `Clean & quiet apt home by the park` | `clean & quiet apt home by the park` | lowercased text |
-| `neighbourhood group` | `Brooklyn` / `brookln` | `brooklyn` | case and spelling fixed |
+| `neighborhood group` | `Brooklyn` / `brookln` | `brooklyn` | case and spelling fixed |
 | `room type` | `Private room` | `private room` | lowercased category |
 | `price` | `"$966 "` (text) | `966.0` (float) | usable in math |
 | `last review` | `10/19/2021` | `2021-10-19` | ISO date |
@@ -174,7 +178,7 @@ Columns: 26 − 3 dropped + 1 added = **24**. Rows: 102,599 − 541 duplicates =
 | Queens | 13,267 | 13,199 | duplicates removed |
 | Bronx | 2,712 | 2,695 | duplicates removed |
 | Staten Island | 955 | 949 | duplicates removed |
-| *(missing)* | 29 | 0 | filled from neighbourhood |
+| *(missing)* | 29 | 0 | filled from neighborhood |
 
 The cleaned DataFrame is saved by `export_cleaned_data()` in [`export.py`](../airbnb_analysis/export.py) to `data/processed/cleaned_airbnb_data.csv`.
 
@@ -184,7 +188,7 @@ The cleaned DataFrame is saved by `export_cleaned_data()` in [`export.py`](../ai
 
 **Code:** `create_database()` and `export_sql_dump()` in [`database.py`](../airbnb_analysis/database.py)
 
-The cleaned listings are loaded into a SQLite database through SQLAlchemy. A single ORM model, `Listing`, defines the `listings` table. SQLAlchemy builds the schema from that model, and the model's column types decide how each value is checked and converted on the way in.
+The cleaned listings are loaded into a SQLite database with pandas `DataFrame.to_sql` over a SQLAlchemy engine. A single ORM model, `Listing`, defines the `listings` table: SQLAlchemy builds the schema from that model (types, `CHECK` constraints and indexes), the model's column types decide how each value is checked and converted, and `to_sql` then appends the checked rows to that table.
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"fontFamily":"Helvetica Neue, Arial, sans-serif","primaryColor":"#fff0f0","primaryBorderColor":"#ff5a5f","primaryTextColor":"#484848","lineColor":"#767676","secondaryColor":"#e6f5f3","tertiaryColor":"#fafafa","clusterBkg":"#fafafa","clusterBorder":"#d8d8d8","edgeLabelBackground":"#ffffff","actorBkg":"#fff0f0","actorBorder":"#ff5a5f","actorTextColor":"#484848","signalColor":"#484848","signalTextColor":"#484848","labelBoxBkgColor":"#e6f5f3","labelBoxBorderColor":"#00a699","loopTextColor":"#484848","noteBkgColor":"#e6f5f3","noteBorderColor":"#00a699"}}}%%
@@ -199,7 +203,7 @@ sequenceDiagram
         DB->>V: raw values
         V-->>DB: typed row (int / float / str / bool / date / None)
     end
-    DB->>S: one bulk INSERT in a single transaction
+    DB->>S: DataFrame.to_sql(if_exists="append") in a single transaction
     M->>DB: export_sql_dump()
     DB->>S: open read-only (mode=ro)
     S-->>DB: iterdump()
@@ -212,14 +216,14 @@ sequenceDiagram
 - **Missing values unified.** `None`, `""`, `NaN`, `NaT` and `pd.NA` are all stored as SQL `NULL`.
 - **Booleans as readable text.** SQLite has no boolean type, so `instant bookable` and `has house rules` are stored as `'True'` / `'False'`, enforced by `CHECK` constraints.
 - **Dates as ISO dates.** `last review` is stored as a `date`.
-- **Indexes for the web grid.** `host id`, `neighbourhood group` and `room type` are indexed, so filtering and sorting stay fast.
+- **Indexes for the web grid.** `host id`, `neighborhood group` and `room type` are indexed, so filtering and sorting stay fast.
 
 ### The `listings` table
 
 | Column group | Columns | SQL type |
 |---|---|---|
 | Identity | `id` (primary key), `host id`, `host name`, `host identity verified` | INTEGER / TEXT |
-| Location | `neighbourhood group`, `neighbourhood`, `lat`, `long` | TEXT / REAL |
+| Location | `neighborhood group`, `neighborhood`, `lat`, `long` | TEXT / REAL |
 | Listing | `name`, `room type`, `construction year`, `instant bookable`, `cancellation policy` | TEXT / INTEGER |
 | Money | `price`, `service fee` | REAL |
 | Stay rules | `minimum nights`, `availability 365`, `house rules`, `has house rules` | INTEGER / TEXT |
@@ -237,7 +241,7 @@ Four report builders read the cleaned DataFrame. Two of them also read the raw D
 %%{init: {"theme":"base","themeVariables":{"fontFamily":"Helvetica Neue, Arial, sans-serif","primaryColor":"#fff0f0","primaryBorderColor":"#ff5a5f","primaryTextColor":"#484848","lineColor":"#767676","secondaryColor":"#e6f5f3","tertiaryColor":"#fafafa","clusterBkg":"#fafafa","clusterBorder":"#d8d8d8","edgeLabelBackground":"#ffffff","actorBkg":"#fff0f0","actorBorder":"#ff5a5f","actorTextColor":"#484848","signalColor":"#484848","signalTextColor":"#484848","labelBoxBkgColor":"#e6f5f3","labelBoxBorderColor":"#00a699","loopTextColor":"#484848","noteBkgColor":"#e6f5f3","noteBorderColor":"#00a699"}}}%%
 flowchart TD
     CD["Cleaned DataFrame"] --> AN["analytics.py<br/>create_report()"]
-    AN --> VIS["visualization.py<br/>10 Plotly charts"]
+    AN --> VIS["visualization.py<br/>14 Plotly charts"]
     CD --> VIS
     VIS --> O1["airbnb_listings_report.html<br/>(interactive + cleaning tab)"]
     VIS -->|Kaleido → pypdf| O2["airbnb_listings_report.pdf"]
@@ -269,18 +273,22 @@ These tables feed the first two charts.
 
 ### 4b. Charts: `visualization.py`
 
-`create_charts()` draws ten Plotly figures in a shared visual style (`palette.py`):
+`create_charts()` draws fourteen Plotly figures in a shared visual style (`palette.py`). Charts 11–14 answer research questions 2, 3, 4 and 6:
 
 1. Median price by room type
 2. Listings by borough
 3. Price distribution
 4. Price map (each listing plotted by latitude and longitude, colored by price quartile)
 5. Listing density map (hexagonal bins)
-6. Neighbourhood price heatmap (12 busiest neighbourhoods × room type)
+6. Neighborhood price heatmap (12 busiest neighborhoods × room type)
 7. Price spread by room type (log scale, extreme tails trimmed)
 8. Availability versus price
 9. Review activity timeline
 10. Host listing concentration (Pareto curve)
+11. Neighborhood rankings: the 15 neighborhoods with the most listings, and the 15 with the lowest median price (among the 134 with 50+ listings)
+12. Star ratings by room type (share of 1–5 star ratings, with each type's average)
+13. Single-listing vs. multi-listing hosts (rating, reviews, availability and price)
+14. Availability heatmap (median days available per year, 15 busiest neighborhoods × room type)
 
 The same figures are written twice:
 
@@ -308,7 +316,19 @@ This report sets the raw and cleaned datasets side by side, so a reader can chec
 | reviews per month ~ review count, min. nights, availability | 97,880 | **0.396** | Moderate real signal: busier listings collect reviews faster. |
 | price ~ listing features + room type + borough | 97,009 | **≈ 0.000** | Nothing in the data explains price. Prices are spread evenly from $50 to $1,200 and were likely generated randomly. |
 
-The strongest correlations are `price` ↔ `service fee` (0.99999) and `number of reviews` ↔ `reviews per month` (0.62). `stats_report.py` draws these results as an annotated multi-page PDF with matplotlib.
+The strongest correlations are `price` ↔ `service fee` (0.99999) and `number of reviews` ↔ `reviews per month` (0.62).
+
+It also answers the research questions the overview sets:
+
+| Question | Function | Result |
+|---|---|---|
+| 2. Most listings / most affordable neighborhoods | `most_listed_neighborhoods()`, `most_affordable_neighborhoods()` | Bedford-Stuyvesant (7,898) and Williamsburg (7,732) lead; the cheapest neighborhoods with 50+ listings are Howard Beach (\$396 median), Concourse Village (\$426) and Dumbo (\$492). |
+| 3. Room type vs. price and rating | `room_type_price_and_rating()` | Median prices \$623–\$652; average ratings 3.27–3.31 stars (hotel rooms 3.54, from 115 listings). |
+| 4. Multi- vs. single-listing hosts | `host_type_comparison()`, `host_type_difference_tests()` (Welch's t) | Multi-listing hosts: median availability 178 vs. 55 days, 39% more reviews per month, +0.09 stars, same price. |
+| 5. What goes with higher ratings | `rating_correlations()`, `rating_by_category()`, `rating_regression()` | No numeric detail correlates with rating beyond ±0.04; every detail together gives R² = 0.004 (96,706 listings). |
+| 6. Availability by neighborhood and room type | `availability_by_neighborhood_and_room_type()`, `availability_by_group()` | Medians run from 8 days (Morningside Heights) to 332 (Hunts Point); Staten Island and the Bronx are the most available boroughs; shared and hotel rooms are open longer than homes and private rooms. |
+
+`stats_report.py` draws these results as an annotated multi-page PDF with matplotlib, ending with pages on host types, rating drivers and the data's limitations.
 
 ---
 
@@ -380,7 +400,7 @@ data/
     └── airbnb_listings.sql          ← Stage 3: plain-text rebuild script
 reports/
 ├── cleaning_change_log.csv          ← Stage 2: one row per cleaning step
-├── airbnb_listings_report.pdf       ← Stage 4: 10 charts
+├── airbnb_listings_report.pdf       ← Stage 4: 14 charts
 ├── airbnb_listings_report.html      ← Stage 4: interactive charts + cleaning tab
 ├── data_cleaning_comparison.pdf     ← Stage 4: raw vs. cleaned
 ├── statistical_analysis.pdf         ← Stage 4: stats and regressions

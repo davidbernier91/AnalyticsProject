@@ -5,8 +5,8 @@ CREATE TABLE listings (
 	"host id" INTEGER NOT NULL, 
 	"host identity verified" TEXT, 
 	"host name" TEXT, 
-	"neighbourhood group" TEXT, 
-	neighbourhood TEXT, 
+	"neighborhood group" TEXT, 
+	neighborhood TEXT, 
 	lat REAL, 
 	long REAL, 
 	"instant bookable" TEXT, 
@@ -102086,7 +102086,7 @@ INSERT INTO "listings" VALUES(57365760,'private bedroom with amazing rooftop vie
 INSERT INTO "listings" VALUES(57366313,'pretty brooklyn one-bedroom for 2 to 4 people',23801060917,'verified','michael','brooklyn','bedford-stuyvesant',40.6781,-73.90822,'True','moderate','entire home/apt',NULL,387.0,NULL,2,50,'2019-06-26',3.12,4,2,235,'check out: 10am we made an effort to keep things organized. please help us to maintain the house as beautiful and clean as possible. please ask before bringing visitors, and sorry i can only allow the number of guest on the reservation to stay overnight. i also ask that shoes not be worn in the house to keep the wood floors clean, and that you only eat in the dining room area.','True');
 INSERT INTO "listings" VALUES(57366865,'room & private bathroom in historic harlem',15593031571,'unconfirmed','shireen','manhattan','harlem',40.81248,-73.94317,'True','strict','private room',NULL,848.0,NULL,2,0,NULL,0.0,1,1,0,'each of us is working and/or going to school at the moment, so weekday guests are expected to respect a quiet period from 12am to 8am. on weekends, we almost always go out and encourage you to do the same! you''re welcome to make noise in your room at a reasonable level, but we prefer that you wrap it up no later than 3am at the absolute latest on weekends.','True');
 INSERT INTO "listings" VALUES(57367417,'rosalee stewart',93578954226,'verified','stanley','manhattan','harlem',40.81315,-73.94747,'False','flexible','entire home/apt',2011,1128.0,NULL,4,22,'2019-06-15',0.85,4,1,238,'please remember that this is a residential building. all building rules, hotel occupancy restrictions, and year-round tenants must be respected.','True');
-CREATE INDEX idx_listings_neighbourhood_group ON listings ("neighbourhood group");
+CREATE INDEX idx_listings_neighborhood_group ON listings ("neighborhood group");
 CREATE INDEX idx_listings_host_id ON listings ("host id");
 CREATE INDEX idx_listings_room_type ON listings ("room type");
 COMMIT;

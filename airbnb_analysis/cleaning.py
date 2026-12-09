@@ -16,7 +16,7 @@ from .config import (
     CONSTANT_COLUMNS,
     LICENSE_COLUMN,
     MINIMUM_NIGHTS_COLUMN,
-    NEIGHBOURHOOD_COLUMN,
+    NEIGHBORHOOD_COLUMN,
     NUMBER_OF_REVIEWS_COLUMN,
     NYC_BOROUGHS,
     PRICE_COLUMN,
@@ -25,12 +25,14 @@ from .config import (
 
 
 def clean_column_names(data: pd.DataFrame) -> pd.DataFrame:
-    """Make column names lowercase, replace separators with spaces, and check for duplicates."""
+    """Make column names lowercase, replace separators with spaces, use US spelling, and check for duplicates."""
     cleaned = data.copy()
     columns = [
         re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", str(column).strip().lower())).strip()
         for column in cleaned.columns
     ]
+    # The source uses British spelling ("neighbourhood"); the project uses US spelling.
+    columns = [column.replace("neighbourhood", "neighborhood") for column in columns]
     if len(columns) != len(set(columns)):
         raise ValueError("Column names must be unique after normalization")
     cleaned.columns = columns
@@ -152,9 +154,9 @@ def clean_airbnb_data(data: pd.DataFrame, change_log: ChangeLog | None = None) -
         cleaned[BOROUGH_COLUMN] = original.map(_correct_borough_spelling)
         log.add("Correct borough misspellings", values_updated=_count_changed(original, cleaned[BOROUGH_COLUMN]),
                 detail="e.g. 'brookln' -> 'brooklyn', 'manhatan' -> 'manhattan'")
-        filled = _fill_borough_from_neighbourhood(cleaned)
-        log.add("Fill missing boroughs from neighbourhood", values_updated=filled,
-                detail="each neighbourhood belongs to one borough")
+        filled = _fill_borough_from_neighborhood(cleaned)
+        log.add("Fill missing boroughs from neighborhood", values_updated=filled,
+                detail="each neighborhood belongs to one borough")
 
     for column in CURRENCY_COLUMNS:
         if column in cleaned.columns:
@@ -164,6 +166,11 @@ def clean_airbnb_data(data: pd.DataFrame, change_log: ChangeLog | None = None) -
             cleaned[column] = pd.to_numeric(price_text, errors="coerce")
             log.add(f"Convert '{column}' text to numbers", values_updated=int(cleaned[column].notna().sum()),
                     detail=f"'$1,060' -> 1060.0; {int(cleaned[column].isna().sum()) - unparsable_before} unparsable values set to missing")
+
+    for column in CURRENCY_COLUMNS:
+        if column in cleaned.columns:
+            log.add(f"Check '{column}' for outliers", values_updated=0,
+                    detail=_describe_price_outliers(cleaned[column]))
 
     for column, count in _clean_numeric_columns(cleaned).items():
         log.add(f"Set impossible '{column}' values to missing", values_updated=count,
@@ -200,16 +207,39 @@ def clean_airbnb_data_with_log(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.Dat
     return cleaned, log.to_frame()
 
 
-def _fill_borough_from_neighbourhood(data: pd.DataFrame) -> int:
-    """Fill a missing borough from the borough its neighbourhood belongs to."""
-    if NEIGHBOURHOOD_COLUMN not in data.columns:
+def _fill_borough_from_neighborhood(data: pd.DataFrame) -> int:
+    """Fill a missing borough from the borough its neighborhood belongs to."""
+    if NEIGHBORHOOD_COLUMN not in data.columns:
         return 0
-    known = data.dropna(subset=[BOROUGH_COLUMN, NEIGHBOURHOOD_COLUMN])
+    known = data.dropna(subset=[BOROUGH_COLUMN, NEIGHBORHOOD_COLUMN])
     known = known[known[BOROUGH_COLUMN].isin(NYC_BOROUGHS)]
-    boroughs = known.groupby(NEIGHBOURHOOD_COLUMN)[BOROUGH_COLUMN].agg(lambda s: s.mode().iloc[0])
-    missing = data[BOROUGH_COLUMN].isna() & data[NEIGHBOURHOOD_COLUMN].isin(boroughs.index)
-    data.loc[missing, BOROUGH_COLUMN] = data.loc[missing, NEIGHBOURHOOD_COLUMN].map(boroughs)
+    boroughs = known.groupby(NEIGHBORHOOD_COLUMN)[BOROUGH_COLUMN].agg(lambda s: s.mode().iloc[0])
+    missing = data[BOROUGH_COLUMN].isna() & data[NEIGHBORHOOD_COLUMN].isin(boroughs.index)
+    data.loc[missing, BOROUGH_COLUMN] = data.loc[missing, NEIGHBORHOOD_COLUMN].map(boroughs)
     return int(missing.sum())
+
+
+def _describe_price_outliers(values: pd.Series, iqr_factor: float = 1.5) -> str:
+    """Check a money column against the IQR rule (Tukey fences) and describe the result.
+
+    Values are only reported, never changed: an outlier in a price column is a
+    real listing price unless it is impossible (zero or negative).
+    """
+    values = values.dropna()
+    if values.empty:
+        return "no values to check"
+    q1, q3 = values.quantile([0.25, 0.75])
+    lower, upper = q1 - iqr_factor * (q3 - q1), q3 + iqr_factor * (q3 - q1)
+    outliers = int(((values < lower) | (values > upper)).sum())
+    impossible = int((values <= 0).sum())
+    def money(value: float) -> str:
+        return f"{'-' if value < 0 else ''}${abs(value):,.0f}"
+
+    return (
+        f"IQR rule (1.5 x IQR beyond the quartiles): fences {money(lower)} to {money(upper)}; "
+        f"values run ${values.min():,.0f} to ${values.max():,.0f}; "
+        f"{outliers:,} outliers and {impossible:,} zero or negative values found, so nothing was changed"
+    )
 
 
 def _clean_numeric_columns(data: pd.DataFrame) -> dict[str, int]:

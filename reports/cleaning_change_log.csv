@@ -1,11 +1,13 @@
 step,rows deleted,values updated,detail
-Standardize column names,0,6,"lowercase, separators replaced with spaces (e.g. 'NAME' -> 'name', 'host_identity_verified' -> 'host identity verified')"
+Standardize column names,0,8,"lowercase, separators replaced with spaces (e.g. 'NAME' -> 'name', 'host_identity_verified' -> 'host identity verified')"
 Remove exact duplicate rows,541,0,rows identical in every column
 Clean text values,0,34587,"emoji, decorative symbols, repeated punctuation and extra spaces removed (beyond lowercasing)"
 Correct borough misspellings,0,2,"e.g. 'brookln' -> 'brooklyn', 'manhatan' -> 'manhattan'"
-Fill missing boroughs from neighbourhood,0,29,each neighbourhood belongs to one borough
+Fill missing boroughs from neighborhood,0,29,each neighborhood belongs to one borough
 Convert 'price' text to numbers,0,101811,"'$1,060' -> 1060.0; 0 unparsable values set to missing"
 Convert 'service fee' text to numbers,0,101785,"'$1,060' -> 1060.0; 0 unparsable values set to missing"
+Check 'price' for outliers,0,0,"IQR rule (1.5 x IQR beyond the quartiles): fences -$520 to $1,772; values run $50 to $1,200; 0 outliers and 0 zero or negative values found, so nothing was changed"
+Check 'service fee' for outliers,0,0,"IQR rule (1.5 x IQR beyond the quartiles): fences -$104 to $356; values run $10 to $240; 0 outliers and 0 zero or negative values found, so nothing was changed"
 Set impossible 'minimum nights' values to missing,0,48,outside the valid range 1-365
 Set impossible 'availability 365' values to missing,0,3185,outside the valid range 0-365
 Remove review dates after the data was collected,0,5,last review later than 2022-12-31

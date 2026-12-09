@@ -18,6 +18,7 @@ from .config import (
     BOROUGH_COLUMN,
     HOST_LISTING_COUNT_COLUMN,
     MINIMUM_NIGHTS_COLUMN,
+    NEIGHBORHOOD_COLUMN,
     NUMBER_OF_REVIEWS_COLUMN,
     PRICE_COLUMN,
     REVIEW_RATING_COLUMN,
@@ -230,3 +231,206 @@ def project_regressions(data: pd.DataFrame) -> dict[str, RegressionResult]:
             categorical=[ROOM_TYPE_COLUMN, BOROUGH_COLUMN],
         ),
     }
+
+
+# --------------------------------------------------------------------------- #
+# Research questions
+# --------------------------------------------------------------------------- #
+# Neighborhoods with fewer listings are left out of price rankings: a median
+# over a handful of listings is mostly noise.
+MIN_NEIGHBORHOOD_LISTINGS = 50
+HOST_TYPE_COLUMN = "host type"
+SINGLE_HOST, MULTI_HOST = "single-listing host", "multi-listing host"
+HIGH_RATING = 4  # 4 or 5 stars counts as a high rating
+
+INSTANT_BOOKABLE_COLUMN = "instant bookable"
+HOST_VERIFIED_COLUMN = "host identity verified"
+CANCELLATION_COLUMN = "cancellation policy"
+
+
+def _numbers(data: pd.DataFrame, column: str) -> pd.Series:
+    return pd.to_numeric(data[column], errors="coerce")
+
+
+def neighborhood_summary(data: pd.DataFrame) -> pd.DataFrame:
+    """One row per neighborhood: borough, listings, median price, average rating, median availability.
+
+    ``ranked by price`` is True for neighborhoods with enough listings
+    (``MIN_NEIGHBORHOOD_LISTINGS``) for their median price to be compared.
+    """
+    frame = data.dropna(subset=[NEIGHBORHOOD_COLUMN]).assign(
+        **{c: _numbers(data, c) for c in (PRICE_COLUMN, REVIEW_RATING_COLUMN, AVAILABILITY_COLUMN)}
+    )
+    table = frame.groupby(NEIGHBORHOOD_COLUMN).agg(
+        borough=(BOROUGH_COLUMN, lambda s: s.mode().iloc[0] if s.notna().any() else pd.NA),
+        listings=(NEIGHBORHOOD_COLUMN, "size"),
+        median_price=(PRICE_COLUMN, "median"),
+        average_rating=(REVIEW_RATING_COLUMN, "mean"),
+        median_availability=(AVAILABILITY_COLUMN, "median"),
+    )
+    table["share of listings"] = table["listings"] / table["listings"].sum()
+    table["ranked by price"] = table["listings"] >= MIN_NEIGHBORHOOD_LISTINGS
+    return table.sort_values("listings", ascending=False)
+
+
+def most_listed_neighborhoods(data: pd.DataFrame, top: int = 15) -> pd.DataFrame:
+    """The neighborhoods with the most listings."""
+    return neighborhood_summary(data).head(top)
+
+
+def most_affordable_neighborhoods(data: pd.DataFrame, top: int = 15) -> pd.DataFrame:
+    """The neighborhoods with the lowest median price, among those with enough listings."""
+    table = neighborhood_summary(data)
+    return table[table["ranked by price"]].sort_values("median_price").head(top)
+
+
+def rating_by_group(data: pd.DataFrame, group: str) -> pd.DataFrame:
+    """Rated listings, average and median star rating, and share rated 4–5 stars for each value of ``group``."""
+    frame = data.assign(rating=_numbers(data, REVIEW_RATING_COLUMN)).dropna(subset=["rating", group])
+    table = frame.groupby(group)["rating"].agg(
+        rated_listings="count",
+        average_rating="mean",
+        median_rating="median",
+        high_rating_share=lambda s: (s >= HIGH_RATING).mean(),
+    )
+    return table.sort_values("average_rating", ascending=False)
+
+
+def room_type_price_and_rating(data: pd.DataFrame) -> pd.DataFrame:
+    """Research question 3: listings, median and average price, and rating for each room type."""
+    prices = price_by_group(data, ROOM_TYPE_COLUMN)[["count", "median", "mean"]]
+    prices.columns = ["listings with price", "median price", "average price"]
+    return prices.join(rating_by_group(data, ROOM_TYPE_COLUMN), how="outer").sort_values(
+        "listings with price", ascending=False)
+
+
+def add_host_type(data: pd.DataFrame) -> pd.DataFrame:
+    """Label each listing by whether its host has one listing or several."""
+    counts = _numbers(data, HOST_LISTING_COUNT_COLUMN)
+    labels = pd.Series(pd.NA, index=data.index, dtype="object")
+    labels[counts == 1] = SINGLE_HOST
+    labels[counts > 1] = MULTI_HOST
+    return data.assign(**{HOST_TYPE_COLUMN: labels})
+
+
+def host_type_comparison(data: pd.DataFrame) -> pd.DataFrame:
+    """Research question 4: how listings of single- and multi-listing hosts compare.
+
+    The host listing count is used because ``host id`` is unique to almost
+    every listing and cannot group a host's listings.
+    """
+    frame = add_host_type(data).dropna(subset=[HOST_TYPE_COLUMN])
+    for column in (REVIEW_RATING_COLUMN, NUMBER_OF_REVIEWS_COLUMN, REVIEWS_PER_MONTH_COLUMN,
+                   AVAILABILITY_COLUMN, PRICE_COLUMN, MINIMUM_NIGHTS_COLUMN):
+        frame[column] = _numbers(frame, column)
+    table = frame.groupby(HOST_TYPE_COLUMN).agg(
+        listings=(HOST_TYPE_COLUMN, "size"),
+        average_rating=(REVIEW_RATING_COLUMN, "mean"),
+        high_rating_share=(REVIEW_RATING_COLUMN, lambda s: (s.dropna() >= HIGH_RATING).mean()),
+        average_reviews=(NUMBER_OF_REVIEWS_COLUMN, "mean"),
+        average_reviews_per_month=(REVIEWS_PER_MONTH_COLUMN, "mean"),
+        average_availability=(AVAILABILITY_COLUMN, "mean"),
+        median_availability=(AVAILABILITY_COLUMN, "median"),
+        median_price=(PRICE_COLUMN, "median"),
+        average_price=(PRICE_COLUMN, "mean"),
+        median_minimum_nights=(MINIMUM_NIGHTS_COLUMN, "median"),
+    )
+    table["share of listings"] = table["listings"] / table["listings"].sum()
+    return table.reindex([SINGLE_HOST, MULTI_HOST])
+
+
+def host_type_difference_tests(data: pd.DataFrame) -> pd.DataFrame:
+    """Welch's t statistic for the difference in means between multi- and single-listing hosts.
+
+    |t| above about 2 means the difference is unlikely to be chance alone.
+    With ~100,000 listings even tiny differences pass that bar, so the size of
+    the difference matters more than the t value.
+    """
+    frame = add_host_type(data).dropna(subset=[HOST_TYPE_COLUMN])
+    rows = {}
+    for column in (REVIEW_RATING_COLUMN, NUMBER_OF_REVIEWS_COLUMN, REVIEWS_PER_MONTH_COLUMN,
+                   AVAILABILITY_COLUMN, PRICE_COLUMN):
+        single = _numbers(frame[frame[HOST_TYPE_COLUMN] == SINGLE_HOST], column).dropna()
+        multi = _numbers(frame[frame[HOST_TYPE_COLUMN] == MULTI_HOST], column).dropna()
+        difference = multi.mean() - single.mean()
+        std_error = np.sqrt(multi.var() / len(multi) + single.var() / len(single))
+        rows[column] = {
+            "single-listing mean": single.mean(),
+            "multi-listing mean": multi.mean(),
+            "difference": difference,
+            "difference %": difference / single.mean() if single.mean() else np.nan,
+            "t value": difference / std_error if std_error else np.nan,
+        }
+    table = pd.DataFrame(rows).T
+    table.index.name = "column"
+    return table
+
+
+RATING_NUMERIC_FEATURES = (
+    PRICE_COLUMN, MINIMUM_NIGHTS_COLUMN, NUMBER_OF_REVIEWS_COLUMN, REVIEWS_PER_MONTH_COLUMN,
+    AVAILABILITY_COLUMN, HOST_LISTING_COUNT_COLUMN, CONSTRUCTION_YEAR_COLUMN,
+)
+RATING_CATEGORICAL_FEATURES = (
+    ROOM_TYPE_COLUMN, BOROUGH_COLUMN, INSTANT_BOOKABLE_COLUMN, HOST_VERIFIED_COLUMN, CANCELLATION_COLUMN,
+)
+
+
+def rating_correlations(data: pd.DataFrame) -> pd.Series:
+    """Correlation of each numeric listing detail with the star rating, strongest first."""
+    rating = _numbers(data, REVIEW_RATING_COLUMN)
+    correlations = pd.Series({
+        column: rating.corr(_numbers(data, column))
+        for column in RATING_NUMERIC_FEATURES if column in data.columns
+    }, name="correlation with rating")
+    return correlations.reindex(correlations.abs().sort_values(ascending=False).index)
+
+
+def rating_by_category(data: pd.DataFrame) -> pd.DataFrame:
+    """Average rating and share rated 4–5 stars for every value of each categorical detail."""
+    tables = []
+    for column in RATING_CATEGORICAL_FEATURES:
+        if column in data.columns:
+            table = rating_by_group(data.assign(**{column: data[column].astype("string")}), column)
+            table.index = pd.MultiIndex.from_product([[column], table.index], names=["detail", "value"])
+            tables.append(table)
+    return pd.concat(tables)
+
+
+def rating_regression(data: pd.DataFrame) -> RegressionResult:
+    """Research question 5: star rating on every listing detail that could plausibly affect it."""
+    frame = data.copy()
+    for column in (INSTANT_BOOKABLE_COLUMN,):
+        if column in frame.columns:
+            frame[column] = frame[column].astype("string")
+    return linear_regression(
+        frame, REVIEW_RATING_COLUMN,
+        [c for c in RATING_NUMERIC_FEATURES if c in frame.columns],
+        categorical=[c for c in RATING_CATEGORICAL_FEATURES if c in frame.columns],
+    )
+
+
+def availability_by_neighborhood_and_room_type(data: pd.DataFrame, top: int = 15) -> pd.DataFrame:
+    """Research question 6: median days available per year for the busiest neighborhoods, by room type.
+
+    The last column, ``all room types``, is the neighborhood's overall median.
+    """
+    frame = data.assign(**{AVAILABILITY_COLUMN: _numbers(data, AVAILABILITY_COLUMN)}).dropna(
+        subset=[AVAILABILITY_COLUMN, NEIGHBORHOOD_COLUMN])
+    busiest = frame[NEIGHBORHOOD_COLUMN].value_counts().head(top).index
+    frame = frame[frame[NEIGHBORHOOD_COLUMN].isin(busiest)]
+    table = frame.pivot_table(index=NEIGHBORHOOD_COLUMN, columns=ROOM_TYPE_COLUMN,
+                              values=AVAILABILITY_COLUMN, aggfunc="median")
+    table["all room types"] = frame.groupby(NEIGHBORHOOD_COLUMN)[AVAILABILITY_COLUMN].median()
+    return table.reindex(busiest)
+
+
+def availability_by_group(data: pd.DataFrame, group: str) -> pd.DataFrame:
+    """Listings, average and median days available per year, and share available 300+ days, for each value of ``group``."""
+    frame = data.assign(days=_numbers(data, AVAILABILITY_COLUMN)).dropna(subset=["days", group])
+    return frame.groupby(group)["days"].agg(
+        listings="count",
+        average_days="mean",
+        median_days="median",
+        nearly_always_available=lambda s: (s >= 300).mean(),
+        rarely_available=lambda s: (s <= 30).mean(),
+    ).sort_values("median_days", ascending=False)

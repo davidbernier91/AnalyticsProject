@@ -49,8 +49,8 @@ Generated files are organized by purpose:
 - `data/processed/airbnb_listings.db` (SQLite database, table `listings`)
 - `data/processed/airbnb_listings.sql` (the same database as a SQL script: `sqlite3 new.db < airbnb_listings.sql`)
 - `reports/cleaning_change_log.csv` (rows deleted and values updated by each cleaning step)
-- `reports/airbnb_listings_report.pdf` (10 charts) and `reports/airbnb_listings_report.html` (the same charts, interactive, plus a **Data cleaning comparison** tab)
-- `reports/statistical_analysis.pdf` (summary statistics, distributions, outliers, correlation, regressions)
+- `reports/airbnb_listings_report.pdf` (14 charts) and `reports/airbnb_listings_report.html` (the same charts, interactive, plus a **Data cleaning comparison** tab)
+- `reports/statistical_analysis.pdf` (summary statistics, distributions, outliers, correlation, regressions, host types, rating drivers, limitations)
 - `reports/data_cleaning_comparison.pdf` (original vs. cleaned data)
 
 After a new dataset downloads successfully, the pipeline removes the previous
@@ -59,7 +59,8 @@ existing CSVs are left untouched.
 
 The cleaning step standardizes column names and text (removing emoji and
 decorative symbols), corrects borough misspellings and fills missing boroughs
-from the neighbourhood, converts prices to numbers, removes exact duplicate rows,
+from the neighborhood, converts prices to numbers, checks price and service fee for outliers (none
+found, so nothing is changed), removes exact duplicate rows,
 marks impossible minimum-night and availability values as missing, removes review
 dates after 2022, fills missing monthly review counts for listings with zero
 reviews, drops the nearly empty `license` field and the single-value `country`
@@ -84,7 +85,7 @@ The PDF contains charts for:
 - Median price by room type and listing count by borough
 - Nightly price distribution and price spread by room type
 - Listing price map and geographic density hexbin
-- Median price by room type across the 12 busiest neighbourhoods
+- Median price by room type across the 12 busiest neighborhoods
 - Availability versus price, colored by room type
 - Monthly review activity
 - Listings by host size

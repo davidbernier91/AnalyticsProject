@@ -43,7 +43,7 @@ Kaggle API ─▶ raw DataFrame ─▶ cleaning ─▶ cleaned DataFrame ─┬�
 **File:** [ingestion.py](airbnb_analysis/ingestion.py) · **Function:** `download_latest_dataset()`
 
 ```python
-kagglehub.load_dataset(KaggleDatasetAdapter.PANDAS, "arianazmoudeh/airbnbopendata", "Airbnb_Open_Data.csv")
+kagglehub.load_dataset(KaggleDatasetAdapter.PANDAS, "ahmed1metawea/airbnb-open-data-new-york-city-listings-20192022", "Airbnb_Open_Data.csv")
 ```
 
 - **KaggleHub** is Kaggle's official Python client. `load_dataset` downloads the latest version of the file from Kaggle and returns a pandas DataFrame. Nothing is read from a local copy, which meets the brief's rule that data must come from the online source.
@@ -64,11 +64,11 @@ The brief asks us to profile the data, standardize it, deal with missing data, r
 
 | # | Step | Function | Brief requirement | Result |
 |---|---|---|---|---|
-| 1 | Column names made lowercase, with separators turned into spaces (`NAME` → `name`, `host_identity_verified` → `host identity verified`) | `clean_column_names()` | Incorrect column names | 6 names fixed |
+| 1 | Column names made lowercase, with separators turned into spaces (`NAME` → `name`, `host_identity_verified` → `host identity verified`), with US spelling (`neighbourhood` → `neighborhood`) | `clean_column_names()` | Incorrect column names | 8 names fixed |
 | 2 | Exact duplicate rows removed | `DataFrame.drop_duplicates()` | Remove unnecessary rows | **541 rows deleted** |
 | 3 | Text lowercased and trimmed; emoji, decorative symbols, repeated punctuation and extra spaces removed. Accented letters (`andré`) and non-Latin text are kept | `clean_text()`, `_replace_character()` | Standardize (upper/lower case, formats) | 34,587 values |
 | 4 | Borough misspellings corrected (`brookln` → `brooklyn`) using fuzzy matching against the five real boroughs | `_correct_borough_spelling()` (uses `difflib.get_close_matches`) | Standardize | 2 values |
-| 5 | Missing borough filled from the neighbourhood (each neighbourhood belongs to one borough) | `_fill_borough_from_neighbourhood()` | Missing data | 29 values |
+| 5 | Missing borough filled from the neighborhood (each neighborhood belongs to one borough) | `_fill_borough_from_neighborhood()` | Missing data | 29 values |
 | 6 | Price and service fee converted from text (`"$1,060 "`) to numbers | inside `clean_airbnb_data()` | Standardize | about 101,800 values each |
 | 7 | Impossible values set to missing: minimum nights outside 1–365, availability outside 0–365 | `_clean_numeric_columns()` | Missing / invalid data | 48 and 3,185 values |
 | 8 | Review dates parsed as dates; dates after the data was collected (2022) removed | `_clean_review_dates()` | Dates and times | 5 values |
@@ -155,7 +155,7 @@ It then solves the least-squares problem with `numpy.linalg.lstsq`. Standard err
 
 ## Step 4: Visualization
 
-**File:** [visualization.py](airbnb_analysis/visualization.py) · **Entry point:** `create_visualization_report()` writes `reports/airbnb_listings_report.pdf` and the interactive `reports/airbnb_listings_report.html` (10 charts, drawn with Plotly). The HTML page has two tabs: **Charts** and **Data cleaning comparison** (the tables from the comparison PDF)
+**File:** [visualization.py](airbnb_analysis/visualization.py) · **Entry point:** `create_visualization_report()` writes `reports/airbnb_listings_report.pdf` and the interactive `reports/airbnb_listings_report.html` (14 charts, drawn with Plotly). The HTML page has two tabs: **Charts** and **Data cleaning comparison** (the tables from the comparison PDF)
 
 The brief requires at least 3 key findings. The report shows these three:
 
@@ -168,15 +168,16 @@ The brief requires at least 3 key findings. The report shows these three:
 **The rest of the report:**
 - price distribution
 - price map and listing-density map of NYC
-- neighbourhood × room type price heatmap
+- neighborhood × room type price heatmap
 - price spread by room type
 - availability versus price
 - monthly review activity
+- **research-question charts:** neighborhood rankings by listings and by median price (`plot_neighborhood_rankings()`), star ratings by room type (`plot_rating_by_room_type()`), single- vs. multi-listing hosts (`plot_host_type_comparison()`), and availability by neighborhood and room type (`plot_availability_heatmap()`)
 
 **How the charts are built:**
 - All charts share one style (`STYLE`, applied through the `@_styled` decorator) and one helper for titles (`_finish()`), so they look consistent.
 - Each `plot_…` function returns a Plotly `Figure`. The report builder writes them all to one interactive HTML page and, through Kaleido (which uses Google Chrome), exports each as a PDF page that pypdf merges into one file.
-- The statistics PDF ([stats_report.py](airbnb_analysis/stats_report.py)) reuses the same style. It is written for non-technical readers: a key-findings page, a plain-language summary table, histograms, a chart of unusual values, the most closely linked pairs of columns, and one page per regression, each with a "What this means" box instead of coefficient tables.
+- The statistics PDF ([stats_report.py](airbnb_analysis/stats_report.py)) reuses the same style. It is written for non-technical readers: a key-findings page, a plain-language summary table, histograms, a chart of unusual values, the most closely linked pairs of columns, one page per regression, a host-type comparison with significance tests, a rating-drivers page and a limitations page, each with a "What this means" box instead of coefficient tables.
 
 ---
 
@@ -188,7 +189,7 @@ The database layer uses **[SQLAlchemy](https://www.sqlalchemy.org/) 2.0**. The `
 
 | Function | What it does |
 |---|---|
-| `create_database(cleaned)` | Creates a fresh SQLite file `data/processed/airbnb_listings.db` with the `listings` table from the model, then inserts every row in a single transaction. |
+| `create_database(cleaned)` | Creates a fresh SQLite file `data/processed/airbnb_listings.db` with the `listings` table from the model, then appends every checked row with pandas `DataFrame.to_sql` in a single transaction. |
 | `export_sql_dump()` | Writes `data/processed/airbnb_listings.sql`: the `CREATE TABLE` and every `INSERT` as plain text. `sqlite3 new.db < airbnb_listings.sql` rebuilds the database in any SQL tool. |
 | `load_listings(*conditions)` | Reads listings back as `Listing` objects, optionally filtered with SQLAlchemy expressions, e.g. `load_listings(Listing.room_type == "hotel room", Listing.price < 100)`. |
 | `get_engine(path, read_only=False)` | Returns a SQLAlchemy engine for the database; a read-only engine cannot change the file. Use it with `pd.read_sql` or your own queries. |

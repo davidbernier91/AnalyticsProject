@@ -5,14 +5,16 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-DATASET_HANDLE = "arianazmoudeh/airbnbopendata"
+# The dataset cited in the project overview. Its values are identical to the
+# original upload, arianazmoudeh/airbnbopendata (same 102,599 rows and 26 columns).
+DATASET_HANDLE = "ahmed1metawea/airbnb-open-data-new-york-city-listings-20192022"
 DATASET_FILE = "Airbnb_Open_Data.csv"
 
 PRICE_COLUMN = "price"
 SERVICE_FEE_COLUMN = "service fee"
 ROOM_TYPE_COLUMN = "room type"
-BOROUGH_COLUMN = "neighbourhood group"
-NEIGHBOURHOOD_COLUMN = "neighbourhood"
+BOROUGH_COLUMN = "neighborhood group"
+NEIGHBORHOOD_COLUMN = "neighborhood"
 HOUSE_RULES_COLUMN = "house rules"
 HAS_HOUSE_RULES_COLUMN = "has house rules"
 LICENSE_COLUMN = "license"

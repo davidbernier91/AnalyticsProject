@@ -6,6 +6,7 @@ HTML page (hover for exact values, zoom into the maps) and as a multi-page PDF
 for printing or handing in.
 """
 
+import re
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -16,6 +17,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 from plotly.subplots import make_subplots
 
+from . import stats
 from .analytics import create_report
 from .config import (
     AVAILABILITY_COLUMN,
@@ -24,9 +26,10 @@ from .config import (
     LAST_REVIEW_COLUMN,
     LATITUDE_COLUMN,
     LONGITUDE_COLUMN,
-    NEIGHBOURHOOD_COLUMN,
+    NEIGHBORHOOD_COLUMN,
     PRICE_COLUMN,
     RAW_DATA_PATH,
+    REVIEW_RATING_COLUMN,
     REPORT_HTML_PATH,
     REPORT_PATH,
     ROOM_TYPE_COLUMN,
@@ -138,6 +141,11 @@ def _room_label(value: object) -> str:
     return "Missing" if pd.isna(value) else str(value).capitalize()
 
 
+def _place_name(value: object) -> str:
+    """Capitalize a neighborhood name: 'hell's kitchen' -> "Hell's Kitchen", 'bedford-stuyvesant' -> 'Bedford-Stuyvesant'."""
+    return re.sub(r"(^|[\s\-/(])([a-z])", lambda m: m.group(1) + m.group(2).upper(), str(value))
+
+
 def _require_columns(data: pd.DataFrame, columns: tuple[str, ...]) -> None:
     """Raise a clear error if a chart's input columns are unavailable."""
     missing_columns = [column for column in columns if column not in data.columns]
@@ -151,7 +159,7 @@ def _numeric(data: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
 
 
 def _log_price_axis(**axis_selector) -> dict:
-    """Settings for a log-scale price axis labelled with a few round dollar values."""
+    """Settings for a log-scale price axis labeled with a few round dollar values."""
     return dict(
         type="log",
         tickvals=PRICE_TICKS,
@@ -441,26 +449,26 @@ def plot_listing_density_hexbin(data: pd.DataFrame, gridsize: int = 55) -> go.Fi
                    width=MAP_SIZE, height=MAP_SIZE)
 
 
-def plot_neighbourhood_price_heatmap(data: pd.DataFrame) -> go.Figure:
-    """Compare median prices by room type across the 12 busiest neighbourhoods."""
-    _require_columns(data, (NEIGHBOURHOOD_COLUMN, ROOM_TYPE_COLUMN, PRICE_COLUMN))
-    chart_data = data[[NEIGHBOURHOOD_COLUMN, ROOM_TYPE_COLUMN, PRICE_COLUMN]].copy()
+def plot_neighborhood_price_heatmap(data: pd.DataFrame) -> go.Figure:
+    """Compare median prices by room type across the 12 busiest neighborhoods."""
+    _require_columns(data, (NEIGHBORHOOD_COLUMN, ROOM_TYPE_COLUMN, PRICE_COLUMN))
+    chart_data = data[[NEIGHBORHOOD_COLUMN, ROOM_TYPE_COLUMN, PRICE_COLUMN]].copy()
     chart_data[PRICE_COLUMN] = pd.to_numeric(chart_data[PRICE_COLUMN], errors="coerce")
-    chart_data = chart_data.dropna(subset=[PRICE_COLUMN, NEIGHBOURHOOD_COLUMN])
-    busiest_neighbourhoods = chart_data[NEIGHBOURHOOD_COLUMN].value_counts().head(12).index
-    chart_data = chart_data[chart_data[NEIGHBOURHOOD_COLUMN].isin(busiest_neighbourhoods)]
+    chart_data = chart_data.dropna(subset=[PRICE_COLUMN, NEIGHBORHOOD_COLUMN])
+    busiest_neighborhoods = chart_data[NEIGHBORHOOD_COLUMN].value_counts().head(12).index
+    chart_data = chart_data[chart_data[NEIGHBORHOOD_COLUMN].isin(busiest_neighborhoods)]
     median_prices = chart_data.pivot_table(
         index=ROOM_TYPE_COLUMN,
-        columns=NEIGHBOURHOOD_COLUMN,
+        columns=NEIGHBORHOOD_COLUMN,
         values=PRICE_COLUMN,
         aggfunc="median",
     )
     if median_prices.empty:
-        raise ValueError("No neighbourhood prices are available for the heatmap")
+        raise ValueError("No neighborhood prices are available for the heatmap")
 
-    median_prices = median_prices.reindex(columns=busiest_neighbourhoods)
+    median_prices = median_prices.reindex(columns=busiest_neighborhoods)
     price_values = median_prices.to_numpy(dtype=float, na_value=np.nan)
-    neighbourhoods = [str(name).title() for name in median_prices.columns]
+    neighborhoods = [_place_name(name) for name in median_prices.columns]
     room_types = [_room_label(value) for value in median_prices.index]
     labels = [[f"${price:,.0f}" if pd.notna(price) else "" for price in row]
               for row in price_values]
@@ -472,7 +480,7 @@ def plot_neighbourhood_price_heatmap(data: pd.DataFrame) -> go.Figure:
     figure = go.Figure(
         go.Heatmap(
             z=price_values,
-            x=neighbourhoods,
+            x=neighborhoods,
             y=room_types,
             colorscale=_colorscale(DIVERGING),
             zmid=city_median,
@@ -491,13 +499,13 @@ def plot_neighbourhood_price_heatmap(data: pd.DataFrame) -> go.Figure:
     )
     # Plotly leaves empty cells blank; mark them with a dash instead.
     for row, column in zip(*np.where(np.isnan(price_values))):
-        figure.add_annotation(x=neighbourhoods[column], y=room_types[row], text="–",
+        figure.add_annotation(x=neighborhoods[column], y=room_types[row], text="–",
                               showarrow=False, font=dict(color=INK_SECONDARY, size=12))
     figure.update_xaxes(tickangle=-35, showline=False, tickfont=dict(color=INK))
     figure.update_yaxes(autorange="reversed", showgrid=False, showline=False,
                         tickfont=dict(size=12, color=INK))
-    return _finish(figure, "Median Nightly Price by Room Type and Neighbourhood",
-                   "The 12 busiest neighbourhoods, busiest on the left. Red is pricier and "
+    return _finish(figure, "Median Nightly Price by Room Type and Neighborhood",
+                   "The 12 busiest neighborhoods, busiest on the left. Red is pricier and "
                    "teal cheaper than the city median; – means no listings of that type.",
                    width=1300, height=650)
 
@@ -597,7 +605,7 @@ def plot_availability_vs_price(data: pd.DataFrame) -> go.Figure:
                           font=dict(size=12, color=INK_SECONDARY))
     figure.update_layout(margin=dict(b=90))
     return _finish(figure, "Availability and Nightly Price by Room Type",
-                   "Colored dots are listings of that room type; grey dots show all "
+                   "Colored dots are listings of that room type; gray dots show all "
                    "listings for comparison.",
                    width=1300, height=600)
 
@@ -699,6 +707,192 @@ def plot_host_listing_pareto(data: pd.DataFrame) -> go.Figure:
 
 
 # --------------------------------------------------------------------------- #
+# Research-question charts
+# --------------------------------------------------------------------------- #
+def _left_align_subplot_titles(figure: go.Figure, panels: int) -> None:
+    """Left-align each panel title over its own panel."""
+    for annotation, axis in zip(figure.layout.annotations, range(1, panels + 1)):
+        domain = figure.layout[f"xaxis{axis if axis > 1 else ''}"].domain
+        annotation.update(x=domain[0], xanchor="left", font=dict(size=13, color=INK))
+
+
+def plot_neighborhood_rankings(data: pd.DataFrame, top: int = 15) -> go.Figure:
+    """Research question 2: the neighborhoods with the most listings, and the most affordable."""
+    _require_columns(data, (NEIGHBORHOOD_COLUMN, BOROUGH_COLUMN, PRICE_COLUMN))
+    busiest = stats.most_listed_neighborhoods(data, top)
+    cheapest = stats.most_affordable_neighborhoods(data, top)
+    city_median = pd.to_numeric(data[PRICE_COLUMN], errors="coerce").median()
+
+    figure = make_subplots(
+        rows=1, cols=2, horizontal_spacing=0.2,
+        subplot_titles=[
+            f"<b>Most listings</b>  ·  top {top} of {data[NEIGHBORHOOD_COLUMN].nunique()}",
+            f"<b>Most affordable</b>  ·  lowest median price, {stats.MIN_NEIGHBORHOOD_LISTINGS}+ listings",
+        ],
+    )
+    for column, table, values, labels, hover in (
+        (1, busiest, busiest["listings"],
+         [f"{n:,.0f}  ({share:.1%})" for n, share in zip(busiest["listings"], busiest["share of listings"])],
+         "%{y}, %{customdata[0]}<br>%{x:,} listings<br>Median $%{customdata[1]:,.0f} per night<extra></extra>"),
+        (2, cheapest, cheapest["median_price"],
+         [f"${v:,.0f}" for v in cheapest["median_price"]],
+         "%{y}, %{customdata[0]}<br>Median $%{x:,.0f} per night<br>%{customdata[2]:,} listings<extra></extra>"),
+    ):
+        names = [_place_name(name) for name in table.index]
+        figure.add_trace(go.Bar(
+            x=values, y=names, orientation="h", width=0.66,
+            marker=dict(color=[entity_color(BOROUGH_COLORS, b) for b in table["borough"]], cornerradius=3),
+            text=labels, textposition="outside", textfont=dict(size=11, color=INK_SECONDARY),
+            cliponaxis=False, showlegend=False,
+            customdata=np.column_stack([table["borough"].astype(str).str.title(),
+                                        table["median_price"], table["listings"]]),
+            hovertemplate=hover,
+        ), row=1, col=column)
+        figure.update_yaxes(autorange="reversed", showgrid=False, showline=False,
+                            tickfont=dict(size=11.5, color=INK), row=1, col=column)
+    figure.add_vline(x=city_median, line=dict(color=ACCENT, width=1.5, dash="dash"), row=1, col=2)
+    figure.add_annotation(x=city_median, y=1.0, yref="y2 domain", xref="x2", yanchor="bottom",
+                          text=f"city median ${city_median:,.0f}", showarrow=False,
+                          font=dict(size=11, color=ACCENT))
+    figure.update_xaxes(showgrid=True, showline=False)
+    figure.update_xaxes(title_text="Number of listings", tickformat=",.0f",
+                        range=[0, busiest["listings"].max() * 1.3], row=1, col=1)
+    figure.update_xaxes(title_text="Median price per night", range=[0, city_median * 1.25],
+                        row=1, col=2, **DOLLAR_TICKS)
+    # One legend entry per borough shown, drawn as empty traces.
+    shown = pd.concat([busiest["borough"], cheapest["borough"]]).dropna().unique()
+    for borough in sorted(shown):
+        figure.add_trace(go.Bar(x=[None], y=[None], name=str(borough).title(), showlegend=True,
+                                marker=dict(color=entity_color(BOROUGH_COLORS, borough))))
+    _left_align_subplot_titles(figure, 2)
+    figure.update_layout(legend=dict(y=-0.12, yanchor="top"), margin=dict(b=110))
+    return _finish(figure, "Where the Listings Are, and Where They Are Cheapest",
+                   f"Bars are colored by borough. The top {top} neighborhoods hold "
+                   f"{busiest['share of listings'].sum():.0%} of all listings; the cheapest are mostly small "
+                   "neighborhoods outside Manhattan.",
+                   width=1300, height=720)
+
+
+def plot_rating_by_room_type(data: pd.DataFrame) -> go.Figure:
+    """Research question 3: how star ratings are spread within each room type."""
+    _require_columns(data, (ROOM_TYPE_COLUMN, REVIEW_RATING_COLUMN))
+    frame = data[[ROOM_TYPE_COLUMN]].assign(
+        rating=pd.to_numeric(data[REVIEW_RATING_COLUMN], errors="coerce")).dropna()
+    summary = stats.rating_by_group(data, ROOM_TYPE_COLUMN)
+    order = list(summary.index)
+    shares = (pd.crosstab(frame[ROOM_TYPE_COLUMN], frame["rating"], normalize="index")
+              .reindex(index=order, columns=[1.0, 2.0, 3.0, 4.0, 5.0], fill_value=0) * 100)
+    labels = [f"<b>{_room_label(t)}</b>  avg {summary.loc[t, 'average_rating']:.2f}★"
+              f"  ·  {summary.loc[t, 'rated_listings']:,.0f} rated" for t in order]
+    star_colors = (DIVERGING[0], DIVERGING[1], CONTEXT, SEQUENTIAL_RAMP[5], SEQUENTIAL_RAMP[9])
+
+    figure = go.Figure()
+    for stars, color in zip(shares.columns, star_colors):
+        figure.add_trace(go.Bar(
+            x=shares[stars], y=labels, orientation="h", name=f"{stars:.0f} star{'s' if stars > 1 else ''}",
+            marker=dict(color=color, line=dict(color=SURFACE, width=1)), width=0.6,
+            text=[f"{v:.0f}%" for v in shares[stars]], textposition="inside", insidetextanchor="middle",
+            textfont=dict(size=12, color=INK if stars in (2.0, 3.0, 4.0) else SURFACE),
+            hovertemplate=f"%{{y}}<br>{stars:.0f} stars: %{{x:.1f}}% of rated listings<extra></extra>",
+        ))
+    figure.update_layout(barmode="stack", legend=dict(traceorder="normal", y=-0.14, yanchor="top"),
+                         margin=dict(b=110))
+    figure.update_xaxes(range=[0, 100], ticksuffix="%", showgrid=False, showline=False,
+                        title_text="Share of the room type's rated listings")
+    figure.update_yaxes(autorange="reversed", showgrid=False, showline=False,
+                        ticklabelstandoff=10, tickfont=dict(size=12.5, color=INK))
+    spread = summary["average_rating"].max() - summary["average_rating"].min()
+    return _finish(figure, "Star Ratings by Room Type",
+                   f"Every room type is rated about the same: averages differ by {spread:.2f} stars, "
+                   "and hotel rooms, the highest, have only 115 listings.")
+
+
+def plot_host_type_comparison(data: pd.DataFrame) -> go.Figure:
+    """Research question 4: how listings of single- and multi-listing hosts perform."""
+    _require_columns(data, (HOST_LISTING_COUNT_COLUMN, AVAILABILITY_COLUMN, PRICE_COLUMN))
+    table = stats.host_type_comparison(data)
+    panels = (
+        ("average_rating", "Average star rating", "{:.2f}★", [0, 5]),
+        ("average_reviews_per_month", "Reviews per month (average)", "{:.2f}", None),
+        ("average_reviews", "Total reviews (average)", "{:.1f}", None),
+        ("median_availability", "Days available per year (median)", "{:.0f} days", [0, 365]),
+        ("median_price", "Nightly price (median)", "${:,.0f}", None),
+    )
+    figure = make_subplots(rows=1, cols=len(panels), horizontal_spacing=0.05,
+                           subplot_titles=[f"<b>{title}</b>" for _, title, _, _ in panels])
+    colors = {stats.SINGLE_HOST: CONTEXT, stats.MULTI_HOST: PRIMARY}
+    names = {stats.SINGLE_HOST: "1 listing", stats.MULTI_HOST: "2+ listings"}
+    for column, (field, title, fmt, value_range) in enumerate(panels, start=1):
+        values = table[field]
+        figure.add_trace(go.Bar(
+            x=[names[h] for h in table.index], y=values, width=0.6,
+            marker=dict(color=[colors[h] for h in table.index], cornerradius=3),
+            text=[fmt.format(v) for v in values], textposition="outside",
+            textfont=dict(size=12, color=INK), cliponaxis=False, showlegend=False,
+            hovertemplate=f"Hosts with %{{x}}<br>{title}: %{{text}}<extra></extra>",
+        ), row=1, col=column)
+        figure.update_yaxes(range=value_range or [0, values.max() * 1.2], row=1, col=column)
+    figure.update_yaxes(showticklabels=False, showgrid=False, showline=False)
+    figure.update_xaxes(tickfont=dict(size=12, color=INK))
+    _left_align_subplot_titles(figure, len(panels))
+    for annotation in figure.layout.annotations:
+        annotation.update(font=dict(size=12, color=INK))
+    single, multi = table.loc[stats.SINGLE_HOST], table.loc[stats.MULTI_HOST]
+    figure.add_annotation(
+        text=(f"{multi['share of listings']:.0%} of listings ({multi['listings']:,.0f}) belong to hosts with 2+ "
+              f"listings. Their listings are open {multi['median_availability'] - single['median_availability']:.0f} "
+              f"more days a year (median) and get {multi['average_reviews_per_month'] / single['average_reviews_per_month'] - 1:.0%} "
+              f"more reviews a month; rating is {multi['average_rating'] - single['average_rating']:+.2f} stars and price "
+              "is the same."),
+        x=0, y=-0.13, xref="paper", yref="paper", xanchor="left", yanchor="top", align="left",
+        showarrow=False, font=dict(size=12, color=INK_SECONDARY),
+    )
+    figure.update_layout(margin=dict(b=100))
+    return _finish(figure, "Single-Listing vs. Multi-Listing Hosts",
+                   "Gray: hosts with one listing. Red: hosts with two or more. Multi-listing hosts run "
+                   "busier, more available listings, but their guests rate them about the same.",
+                   width=1300, height=620)
+
+
+def plot_availability_heatmap(data: pd.DataFrame, top: int = 15, min_listings: int = 10) -> go.Figure:
+    """Research question 6: median days available per year by neighborhood and room type."""
+    _require_columns(data, (NEIGHBORHOOD_COLUMN, ROOM_TYPE_COLUMN, AVAILABILITY_COLUMN))
+    table = stats.availability_by_neighborhood_and_room_type(data, top)
+    frame = data[[NEIGHBORHOOD_COLUMN, ROOM_TYPE_COLUMN]].assign(
+        days=pd.to_numeric(data[AVAILABILITY_COLUMN], errors="coerce")).dropna()
+    counts = (frame.pivot_table(index=NEIGHBORHOOD_COLUMN, columns=ROOM_TYPE_COLUMN, values="days",
+                                aggfunc="size")
+              .reindex(index=table.index, columns=table.columns.drop("all room types")).fillna(0))
+    counts["all room types"] = frame[NEIGHBORHOOD_COLUMN].value_counts().reindex(table.index)
+    room_order = [c for c in ("entire home/apt", "private room", "shared room", "hotel room") if c in table]
+    columns = [*room_order, "all room types"]
+    values = table[columns].where(counts[columns] >= min_listings)
+    x_labels = [_room_label(c) if c != "all room types" else "<b>All room types</b>" for c in columns]
+    y_labels = [_place_name(n) for n in table.index]
+    text = [[f"{v:.0f}" if pd.notna(v) else "" for v in row] for row in values.to_numpy()]
+
+    figure = go.Figure(go.Heatmap(
+        z=values.to_numpy(dtype=float), x=x_labels, y=y_labels,
+        colorscale=_colorscale(SEQUENTIAL_RAMP[1:]), zmin=0, zmax=365, xgap=2.5, ygap=2.5,
+        text=text, texttemplate="%{text}", textfont=dict(size=11.5),
+        customdata=counts[columns].to_numpy(), hoverongaps=False,
+        hovertemplate="<b>%{y}</b>, %{x}<br>Median %{z:.0f} days available a year"
+                      "<br>%{customdata:,.0f} listings<extra></extra>",
+        colorbar=_colorbar("Median days available per year", tickvals=[0, 90, 180, 270, 365]),
+    ))
+    for row, column in zip(*np.where(values.isna().to_numpy())):
+        figure.add_annotation(x=x_labels[column], y=y_labels[row], text="–", showarrow=False,
+                              font=dict(color=INK_SECONDARY, size=12))
+    figure.update_xaxes(side="top", showline=False, tickfont=dict(size=12, color=INK))
+    figure.update_yaxes(autorange="reversed", showgrid=False, showline=False, tickfont=dict(size=12, color=INK))
+    figure.update_layout(margin=dict(t=150))
+    return _finish(figure, "How Many Days a Year Listings Are Available",
+                   f"The {top} busiest neighborhoods, busiest at the top. Darker means available more of the year; "
+                   f"– means fewer than {min_listings} listings of that type.",
+                   width=1100, height=760)
+
+
+# --------------------------------------------------------------------------- #
 # Report
 # --------------------------------------------------------------------------- #
 def create_charts(data: pd.DataFrame) -> list[tuple[str, go.Figure]]:
@@ -710,11 +904,15 @@ def create_charts(data: pd.DataFrame) -> list[tuple[str, go.Figure]]:
         ("Price distribution", lambda: plot_price_distribution(data)),
         ("Price map", lambda: plot_price_map(data)),
         ("Listing density map", lambda: plot_listing_density_hexbin(data)),
-        ("Neighbourhood price heatmap", lambda: plot_neighbourhood_price_heatmap(data)),
+        ("Neighborhood price heatmap", lambda: plot_neighborhood_price_heatmap(data)),
         ("Price spread by room type", lambda: plot_price_spread_by_room_type(data)),
         ("Availability versus price", lambda: plot_availability_vs_price(data)),
         ("Review activity timeline", lambda: plot_review_activity_timeline(data)),
         ("Host listing concentration", lambda: plot_host_listing_pareto(data)),
+        ("Neighborhood rankings", lambda: plot_neighborhood_rankings(data)),
+        ("Ratings by room type", lambda: plot_rating_by_room_type(data)),
+        ("Single vs. multi-listing hosts", lambda: plot_host_type_comparison(data)),
+        ("Availability by neighborhood and room type", lambda: plot_availability_heatmap(data)),
     )
     charts = []
     for name, create_plot in plot_functions:
